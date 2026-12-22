@@ -67,3 +67,43 @@ jobs:
           name: RedNavi-Navi33-${{ github.sha }}
           path: build/navi33-package/
           if-no-files-found: warn
+
+  navi33-radv:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record toolchain and install build dependencies
+        run: |
+          test "$(uname -m)" = x86_64
+          sw_vers
+          xcodebuild -version
+          brew install meson ninja glslang zstd pkg-config bison flex
+          python3 -m venv build/mesa-venv
+          build/mesa-venv/bin/pip install 'mako==1.3.10' 'meson==1.9.1' 'ninja==1.13.0'
+      - name: Fetch exact Mesa and apply IOKit patch
+        run: |
+          git clone https://github.com/mirror/mesa.git build/mesa
+          git -C build/mesa checkout --detach bd830ce2eead03d775486234902fe22215e334b8
+          test "$(git -C build/mesa rev-parse HEAD)" = bd830ce2eead03d775486234902fe22215e334b8
+          git -C build/mesa apply --check "$GITHUB_WORKSPACE/mesa-bridge/patches/0001-radv-darwin-iokit.patch"
+          git -C build/mesa apply "$GITHUB_WORKSPACE/mesa-bridge/patches/0001-radv-darwin-iokit.patch"
+          git -C build/mesa diff --check
+      - name: Configure and build RADV
+        run: |
+          set -o pipefail
+          export PATH="$GITHUB_WORKSPACE/build/mesa-venv/bin:$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"
+          cd build/mesa
+          meson setup build -Dvulkan-drivers=amd -Dgallium-drivers= -Dllvm=disabled -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dplatforms= -Dvulkan-layers= -Dbuild-tests=false -Dbuildtype=release -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dvideo-codecs= 2>&1 | tee "$GITHUB_WORKSPACE/build/radv-configure.log"
+          ninja -C build 2>&1 | tee "$GITHUB_WORKSPACE/build/radv-build.log"
+      - name: Audit and package RADV
+        if: always()
+        run: python3 ci/audit_radv.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RedNavi-RADV-${{ github.sha }}
+          path: build/radv-package/
+          if-no-files-found: warn
