@@ -47,6 +47,10 @@ for name in NAMES:
     file_result = run("file", str(binary))
     uuid_result = run("dwarfdump", "--uuid", str(binary))
     sign_result = run("codesign", "--verify", "--strict", str(kext))
+    linked = run("otool", "-L", str(binary))
+    has_build_path = b"/Users/runner/" in data or b"/opt/local/" in data
+    linked_entries = "\n".join(linked["stdout"].splitlines()[1:])
+    bad_link = "/Users/runner/" in linked_entries or "/opt/local/" in linked_entries
     manifest["components"][name] = {
         "status": "built", "bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
@@ -54,10 +58,12 @@ for name in NAMES:
         "bundle_version": info.get("CFBundleVersion"),
         "dependencies": info.get("OSBundleLibraries", {}),
         "file": file_result, "uuid": uuid_result, "signature": sign_result,
-        "linked_libraries": run("otool", "-L", str(binary)),
+        "linked_libraries": linked,
+        "build_path_reference": has_build_path or bad_link,
     }
-    if "x86_64" not in file_result["stdout"] or sign_result["code"] != 0:
-        missing.append(name + " (architecture or signature check failed)")
+    if ("x86_64" not in file_result["stdout"] or sign_result["code"] != 0
+            or linked["code"] != 0 or has_build_path or bad_link):
+        missing.append(name + " (architecture, signature, link or path check failed)")
     shutil.copytree(kext, PACKAGE / kext.name, dirs_exist_ok=True)
 
 for logfile in ("navi33-build.log", "navi33-host-tests.log"):
