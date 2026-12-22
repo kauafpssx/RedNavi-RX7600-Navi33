@@ -1,0 +1,53 @@
+name: Navi 33 RX 7600 build
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  navi33-kexts:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          clang --version
+          python3 --version
+      - name: Fetch pinned MacKernelSDK
+        run: |
+          git clone https://github.com/acidanthera/MacKernelSDK.git
+          git -C MacKernelSDK checkout --detach 3f750085caa17ec3a7880f11c11bf4f48cd6a164
+          test "$(git -C MacKernelSDK rev-parse HEAD)" = 3f750085caa17ec3a7880f11c11bf4f48cd6a164
+      - name: Fetch and verify Navi 33 firmware
+        run: sh ci/fetch_navi33_firmware.sh
+      - name: Generate Navi 33 headers
+        run: |
+          mkdir -p build/fw33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
+          grep -q 'kRNSmuFwVersion 0x526100u' build/fw33/smu_fw.h
+          grep -q 'CP_RS64_PFP' build/fw33/gc_fw.h
+      - name: Build four kexts
+        run: |
+          set -o pipefail
+          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all 2>&1 | tee build/navi33-build.log
+      - name: Host tests
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee build/navi33-host-tests.log
+      - name: Audit and package
+        if: always()
+        run: python3 ci/audit_navi33.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RedNavi-Navi33-${{ github.sha }}
+          path: build/navi33-package/
+          if-no-files-found: warn
