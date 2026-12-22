@@ -44,6 +44,16 @@ jobs:
         run: |
           set -o pipefail
           make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all 2>&1 | tee build/navi33-build.log
+      - name: Fetch pinned Vulkan headers
+        run: |
+          mkdir -p build/toolchain
+          git clone https://github.com/KhronosGroup/Vulkan-Headers.git build/toolchain/vulkan-headers
+          git -C build/toolchain/vulkan-headers checkout --detach b32b336a4e540ca06c830c48deee337b6f5bca20
+          test "$(git -C build/toolchain/vulkan-headers rev-parse HEAD)" = b32b336a4e540ca06c830c48deee337b6f5bca20
+      - name: Build standalone Metal plug-in
+        run: |
+          set -o pipefail
+          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 mtl 2>&1 | tee build/navi33-metal-build.log
       - name: Host tests
         run: |
           set -o pipefail

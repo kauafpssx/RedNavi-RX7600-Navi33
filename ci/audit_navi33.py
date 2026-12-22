@@ -30,7 +30,7 @@ manifest = {
     "hardware_compatibility": "unverified: CI cannot test the Gigabyte RX 7600 or Darwin 25G450 ABI",
     "components": {},
     "missing_for_metal": [
-        "RedNaviMTLDriver.bundle", "Mesa RADV macOS build", "AIR/SPIR-V translator",
+        "Mesa RADV macOS build", "AIR/SPIR-V translator",
         "Vulkan loader", "LLVM and SPIRV-Tools runtime libraries",
     ],
 }
@@ -66,7 +66,31 @@ for name in NAMES:
         missing.append(name + " (architecture, signature, link or path check failed)")
     shutil.copytree(kext, PACKAGE / kext.name, dirs_exist_ok=True)
 
-for logfile in ("navi33-build.log", "navi33-host-tests.log"):
+plugin = OUT / "RedNaviMTLDriver.bundle"
+plugin_binary = plugin / "Contents" / "MacOS" / "RedNaviMTLDriver"
+if plugin_binary.is_file():
+    plugin_data = plugin_binary.read_bytes()
+    plugin_file = run("file", str(plugin_binary))
+    plugin_sign = run("codesign", "--verify", "--strict", str(plugin))
+    plugin_links = run("otool", "-L", str(plugin_binary))
+    plugin_bad_path = (b"/Users/runner/" in plugin_data or b"/opt/local/" in plugin_data
+                       or "/opt/local/" in "\n".join(plugin_links["stdout"].splitlines()[1:]))
+    manifest["components"]["RedNaviMTLDriver"] = {
+        "status": "compiled-only: no RADV or AIR translator packaged",
+        "sha256": hashlib.sha256(plugin_data).hexdigest(),
+        "uuid": run("dwarfdump", "--uuid", str(plugin_binary)),
+        "file": plugin_file, "signature": plugin_sign,
+        "linked_libraries": plugin_links,
+        "build_path_reference": plugin_bad_path,
+    }
+    if ("x86_64" not in plugin_file["stdout"] or plugin_sign["code"] != 0
+            or plugin_links["code"] != 0 or plugin_bad_path):
+        missing.append("RedNaviMTLDriver (architecture, signature, link or path check failed)")
+    shutil.copytree(plugin, PACKAGE / plugin.name, dirs_exist_ok=True)
+else:
+    missing.append("RedNaviMTLDriver.bundle")
+
+for logfile in ("navi33-build.log", "navi33-metal-build.log", "navi33-host-tests.log"):
     source = ROOT / "build" / logfile
     if source.is_file():
         shutil.copy2(source, PACKAGE / logfile)
@@ -79,7 +103,7 @@ else:
 (PACKAGE / "README.txt").write_text(
     "Research build for Navi 33. CI success does not establish hardware compatibility. "
     "Do not install on the only display until EFI and macOS rollback are prepared. "
-    "DisplayPort acceleration is unverified. No Metal/Mesa/AIR components are included.\n",
+    "DisplayPort acceleration is unverified. The Metal plug-in lacks Mesa RADV and AIR.\n",
     encoding="utf-8",
 )
 (PACKAGE / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
