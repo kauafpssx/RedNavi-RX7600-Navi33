@@ -1,6 +1,11 @@
 name: Navi 33 RX 7600 build
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/generic-asic-display-arch]
+    paths:
+      - .github/workflows/navi33.yml
+      - ci/**
 
 permissions:
   contents: read
