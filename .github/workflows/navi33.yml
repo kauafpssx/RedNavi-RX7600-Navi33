@@ -80,7 +80,7 @@ jobs:
           test "$(uname -m)" = x86_64
           sw_vers
           xcodebuild -version
-          brew install meson ninja glslang zstd pkg-config bison flex
+          brew install glslang zstd pkg-config bison flex
           python3 -m venv build/mesa-venv
           build/mesa-venv/bin/pip install 'mako==1.3.10' 'meson==1.9.1' 'ninja==1.13.0'
       - name: Fetch exact Mesa and apply IOKit patch
