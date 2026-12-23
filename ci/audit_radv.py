@@ -49,20 +49,33 @@ if RADV.exists():
     target = libdir / RADV.name
     shutil.copy2(RADV, target)
     run("install_name_tool", "-id", "@loader_path/libvulkan_radeon.dylib", str(target))
-    before = run("otool", "-L", str(target))["stdout"]
-    for line in before.splitlines()[1:]:
-        dep = line.strip().split(" (", 1)[0]
-        if "libzstd.1.dylib" in dep:
-            zstd = Path(dep) if dep.startswith("/") else Path("/opt/local/lib/libzstd.1.dylib")
-            if not zstd.exists():
-                raise RuntimeError(f"libzstd not found: {zstd}")
-            shutil.copy2(zstd.resolve(), libdir / "libzstd.1.dylib")
-            run("install_name_tool", "-change", dep, "@loader_path/libzstd.1.dylib", str(target))
-    linked = run("otool", "-L", str(target))["stdout"]
-    for line in linked.splitlines()[1:]:
-        dep = line.strip().split(" (", 1)[0]
-        if not dep.startswith(("/System/Library/", "/usr/lib/", "@loader_path/")):
-            raise RuntimeError(f"unbundled dynamic dependency: {dep}")
+    pending = [target]
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current.name in visited:
+            continue
+        visited.add(current.name)
+        run("install_name_tool", "-id", f"@loader_path/{current.name}", str(current))
+        before = run("otool", "-L", str(current))["stdout"]
+        for line in before.splitlines()[1:]:
+            dep = line.strip().split(" (", 1)[0]
+            if dep.startswith("/opt/local/lib/"):
+                source = Path(dep)
+                if not source.exists():
+                    raise RuntimeError(f"MacPorts dependency not found: {dep}")
+                bundled = libdir / source.name
+                if not bundled.exists():
+                    shutil.copy2(source.resolve(), bundled)
+                run("install_name_tool", "-change", dep, f"@loader_path/{source.name}", str(current))
+                pending.append(bundled)
+            elif not dep.startswith(("/System/Library/", "/usr/lib/", "@loader_path/")):
+                raise RuntimeError(f"unbundled dynamic dependency: {dep}")
+        linked = run("otool", "-L", str(current))["stdout"]
+        for line in linked.splitlines()[1:]:
+            dep = line.strip().split(" (", 1)[0]
+            if not dep.startswith(("/System/Library/", "/usr/lib/", "@loader_path/")):
+                raise RuntimeError(f"unbundled dynamic dependency: {dep}")
     files = {}
     for f in libdir.iterdir():
         files[f.name] = {"sha256": digest(f), "bytes": f.stat().st_size, "file": run("file", str(f)), "uuid": run("dwarfdump", "--uuid", str(f)), "linked_libraries": run("otool", "-L", str(f))}
