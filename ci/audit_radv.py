@@ -52,7 +52,7 @@ if RADV.exists():
     for line in before.splitlines()[1:]:
         dep = line.strip().split(" (", 1)[0]
         if "libzstd.1.dylib" in dep:
-            zstd = Path(dep) if dep.startswith("/") else Path(run("brew", "--prefix", "zstd")["stdout"].strip()) / "lib/libzstd.1.dylib"
+            zstd = Path(dep) if dep.startswith("/") else Path("/opt/local/lib/libzstd.1.dylib")
             if not zstd.exists():
                 raise RuntimeError(f"libzstd not found: {zstd}")
             shutil.copy2(zstd.resolve(), libdir / "libzstd.1.dylib")
