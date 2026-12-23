@@ -26,7 +26,7 @@ jobs:
           git fetch --depth=1 origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:ci/package_hardware_test.py" > ci/package_hardware_test.py
           mkdir -p ci/hardware-test
-          for f in README.md RECOVERY.md 01-Verificar.command 02-Instalar.command 03-Testar-Vulkan.command 04-Restaurar.command; do
+          for f in README.md RECOVERY.md AIR-STATUS.md 01-Verificar.command 02-Instalar.command 03-Testar-Vulkan.command 04-Restaurar.command; do
             git show "$GITHUB_SHA:ci/hardware-test/$f" > "ci/hardware-test/$f"
           done
       - uses: actions/download-artifact@v4

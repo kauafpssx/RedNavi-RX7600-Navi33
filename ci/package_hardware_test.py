@@ -109,7 +109,7 @@ for name in ("01-Verificar.command", "02-Instalar.command", "03-Testar-Vulkan.co
     target = OUT / name
     shutil.copy2(source, target)
     target.chmod(0o755)
-for name in ("README.md", "RECOVERY.md"):
+for name in ("README.md", "RECOVERY.md", "AIR-STATUS.md"):
     shutil.copy2(ROOT / "ci/hardware-test" / name, OUT / name)
 
 files = {}
