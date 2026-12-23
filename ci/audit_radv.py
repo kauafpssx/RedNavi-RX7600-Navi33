@@ -48,6 +48,7 @@ if RADV.exists():
     libdir.mkdir(exist_ok=True)
     target = libdir / RADV.name
     shutil.copy2(RADV, target)
+    run("install_name_tool", "-id", "@loader_path/libvulkan_radeon.dylib", str(target))
     before = run("otool", "-L", str(target))["stdout"]
     for line in before.splitlines()[1:]:
         dep = line.strip().split(" (", 1)[0]
