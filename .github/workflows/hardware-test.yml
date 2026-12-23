@@ -47,8 +47,8 @@ jobs:
           test "$(uname -m)" = x86_64
           sw_vers
           xcodebuild -version
-          port install vulkan-tools
-          port installed vulkan-loader vulkan-tools
+          port install vulkan-tools vulkan-headers
+          port installed vulkan-loader vulkan-tools vulkan-headers
       - name: Compile official RedNavi Vulkan tests
         run: |
           set -euo pipefail
