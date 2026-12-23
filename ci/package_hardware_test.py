@@ -133,9 +133,13 @@ for name in ("libvulkan.1.dylib", "libvulkan_radeon.dylib"):
     except OSError as exc:
         raise RuntimeError(f"runner dlopen {name}: {exc}") from exc
 
-help_test = run(str(bin_dir / "vulkaninfo"), "--help", check=False)
-if help_test["status"] != 0:
-    raise RuntimeError("packaged vulkaninfo --help failed: " + help_test["stderr"])
+runner_env = os.environ.copy()
+runner_env["VK_ICD_FILENAMES"] = str(lib_dir / "rn_icd.json")
+runner_env["DYLD_LIBRARY_PATH"] = str(lib_dir)
+vulkaninfo_test = run(str(bin_dir / "vulkaninfo"), "--summary", check=False, env=runner_env)
+combined = vulkaninfo_test["stdout"] + vulkaninfo_test["stderr"]
+if vulkaninfo_test["status"] < 0 or "Library not loaded" in combined or "Symbol not found" in combined or "dyld:" in combined:
+    raise RuntimeError("packaged vulkaninfo could not start: " + combined)
 
 manifest = {
     "rednavi_source_commit": SOURCE_SHA,
@@ -143,7 +147,7 @@ manifest = {
     "radv_patch_sha256": radv_manifest["patch_sha256"],
     "runner_system": run("sw_vers")["stdout"],
     "runner_dlopen": load,
-    "runner_vulkaninfo_help": "passed",
+    "runner_vulkaninfo_summary": vulkaninfo_test,
     "physical_rx7600_vulkan": "not tested",
     "metal": "not tested; AIR translator absent",
     "windowserver": "not tested",

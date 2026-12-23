@@ -22,4 +22,4 @@ O teste **Vulkan compute não exige** tradutor AIR, plugin Metal ou WindowServer
 
 `01-Verificar.command` salva versão do sistema, estado SIP, GPU, kexts carregados, propriedades do RedNaviProbe, hash da System Kernel Collection e nomes de símbolos relacionados a IOAccelerator. Esses dados permitem comparar a superfície pública de símbolos com o perfil de 25G429. **Nomes de símbolos e hash não provam os offsets privados**; é necessária análise adicional e validação controlada no 25G450 antes de usar o acelerador.
 
-Os logs podem conter detalhes do computador. Revise-os antes de publicá-los. O manifesto inclui hashes SHA-256, UUIDs, dependências e testes feitos no runner. `vulkaninfo --help` e `dlopen` passaram no runner macOS 15; não representam execução Vulkan na RX 7600.
+Os logs podem conter detalhes do computador. Revise-os antes de publicá-los. O manifesto inclui hashes SHA-256, UUIDs, dependências e testes feitos no runner. O runner macOS 15 carregou as bibliotecas com `dlopen` e registrou `vulkaninfo --summary`; ele não possui a RX 7600 e não comprova execução Vulkan nela.
