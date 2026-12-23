@@ -1,6 +1,6 @@
 # RedNavi RX 7600 — pacote de teste físico
 
-Este pacote reúne os quatro kexts e o RADV do commit `2beaeed0717e79d4d62145dc624f7471471d5126`, o Vulkan Loader, `vulkaninfo`, ICD e cinco testes oficiais. **Não é um instalador pronto para a GPU única.** Nenhum script altera EFI, SIP, NVRAM ou `/Library/Extensions`.
+Este pacote reúne os quatro kexts, o plugin Metal compilado e o RADV do commit `2beaeed0717e79d4d62145dc624f7471471d5126`, o Vulkan Loader, `vulkaninfo`, ICD e cinco testes oficiais. **Não é um instalador pronto para a GPU única.** O plugin Metal ainda não tem tradutor AIR. Nenhum script altera EFI, SIP, NVRAM ou `/Library/Extensions`.
 
 ## Uso simples no macOS
 

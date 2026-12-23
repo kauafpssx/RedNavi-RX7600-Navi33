@@ -93,6 +93,14 @@ for name in ("RedNavi.kext", "RedNaviFB.kext", "RedNaviAccel.kext", "RedNaviAcce
         raise RuntimeError(f"missing kext: {name}")
     shutil.copytree(src, kext_dir / name)
     run("codesign", "--verify", "--deep", str(kext_dir / name))
+plugin_src = KEXT_IN / "RedNaviMTLDriver.bundle"
+if not plugin_src.is_dir():
+    raise RuntimeError("missing Metal plugin bundle from pinned commit")
+plugin_dst = OUT / "Componentes/RedNaviMTLDriver.bundle"
+shutil.copytree(plugin_src, plugin_dst)
+run("codesign", "--verify", "--deep", str(plugin_dst))
+shutil.copy2(RADV_IN / "manifest.json", OUT / "Componentes/manifest-radv.json")
+shutil.copy2(KEXT_IN / "manifest.json", OUT / "Componentes/manifest-kexts.json")
 
 for name in ("vk_dispatch", "vk_draw", "vk_stress", "vk_present", "vk_swapchain"):
     shutil.copy2(ROOT / "build/hardware-bin" / name, bin_dir / name)
