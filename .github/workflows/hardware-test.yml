@@ -1,0 +1,66 @@
+name: Navi 33 integrated hardware test package
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/generic-asic-display-arch]
+    paths:
+      - .github/workflows/hardware-test.yml
+      - ci/package_hardware_test.py
+      - ci/hardware-test/**
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2beaeed0717e79d4d62145dc624f7471471d5126
+          persist-credentials: false
+      - name: Get packaging sources from workflow branch
+        run: |
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:ci/package_hardware_test.py" > ci/package_hardware_test.py
+          mkdir -p ci/hardware-test
+          for f in README.md RECOVERY.md 01-Verificar.command 02-Instalar.command 03-Testar-Vulkan.command 04-Restaurar.command; do
+            git show "$GITHUB_SHA:ci/hardware-test/$f" > "ci/hardware-test/$f"
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: RedNavi-RADV-2beaeed0717e79d4d62145dc624f7471471d5126
+          run-id: 51455728908
+          github-token: ${{ github.token }}
+          path: build/hardware-input/radv
+      - uses: actions/download-artifact@v4
+        with:
+          name: RedNavi-Navi33-2beaeed0717e79d4d62145dc624f7471471d5126
+          run-id: 51455728908
+          github-token: ${{ github.token }}
+          path: build/hardware-input/kexts
+      - uses: melusina-org/setup-macports@v1
+      - name: Install Vulkan tools
+        run: |
+          test "$(uname -m)" = x86_64
+          sw_vers
+          xcodebuild -version
+          port install vulkan-tools
+          port installed vulkan-loader vulkan-tools
+      - name: Compile official RedNavi Vulkan tests
+        run: |
+          set -euo pipefail
+          mkdir -p build/hardware-bin
+          for test in vk_dispatch vk_draw vk_stress vk_present vk_swapchain; do
+            clang -O1 -arch x86_64 -mmacosx-version-min=12 -I/opt/local/include "mesa-bridge/test/$test.c" -L/opt/local/lib -lvulkan -lm -o "build/hardware-bin/$test"
+          done
+      - name: Assemble and audit integrated package
+        run: python3 ci/package_hardware_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RedNavi-Hardware-Test-${{ github.sha }}
+          path: build/hardware-package/
+          if-no-files-found: warn
