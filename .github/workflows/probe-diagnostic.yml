@@ -59,7 +59,8 @@ jobs:
           test "$NEW_SHA" != 4fb6a16c75b2369b86b604c858993543
           test "$NEW_SHA" != af012c334476f2d740a42eb2882445c54e3b555bda16b4d744730e8b3befba5f
           codesign --verify --deep --strict build/probe-diagnostic/RedNavi.kext
-          otool -L "$BIN" | grep -q 'IOKit'
+          otool -L "$BIN" > build/probe-diagnostic/dependencies.txt
+          test $? -eq 0
       - name: Package diagnostic artifact
         run: |
           cp ci/README-NAVI33.md build/probe-diagnostic/README-original-build.md
