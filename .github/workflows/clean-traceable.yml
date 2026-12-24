@@ -37,12 +37,14 @@ jobs:
       - name: Manifest provenance and Mach-O UUIDs
         run: |
           set -euo pipefail
+          rm -rf build/traceable
           mkdir -p build/traceable
-          find build -name '*.kext' -type d -exec cp -R {} build/traceable/ \;
+          cp -R build/Release-navi33/*.kext build/traceable/
           printf 'source_commit=' > build/traceable/MANIFEST.txt
           git rev-parse HEAD >> build/traceable/MANIFEST.txt
           sw_vers >> build/traceable/MANIFEST.txt
-          find build -name '*.kext' -type d -print0 | xargs -0 shasum -a 256 >> build/traceable/MANIFEST.txt
+          find build/traceable -type f -perm -111 -print0 | xargs -0 shasum -a 256 >> build/traceable/MANIFEST.txt
+          find build/traceable -name Info.plist -print >> build/traceable/MANIFEST.txt
           ditto -c -k --sequesterRsrc --keepParent build/traceable RedNavi-Navi33-traceable.zip
       - uses: actions/upload-artifact@v4
         with:
