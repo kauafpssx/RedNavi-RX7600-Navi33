@@ -1,11 +1,11 @@
 // Host simulation of dispatch, cancellation and the dispatch-to-callback gap.
-#include <IOKit/IOLib.h>
-#include <kern/thread_call.h>
-#include <linux/workqueue.h>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <thread>
+#include <IOKit/IOLib.h>
+#include <kern/thread_call.h>
+#include <linux/workqueue.h>
 
 using namespace std::chrono_literals;
 struct MockThreadCall {
