@@ -601,12 +601,12 @@ long RedNaviDisplayPipe::initFramebufferResource(unsigned int index, IOAccelReso
     uint64_t bytes = pitch * height;
     RedNaviScanoutMemory *m = OSTypeAlloc(RedNaviScanoutMemory);
     if (!m) { rnTrace("scanout initFramebufferResource: allocation failed"); return 0; }
-    bool initOK = m->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);
+    m->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);
     uint8_t *b = reinterpret_cast<uint8_t *>(m);
     uint64_t layoutLengthBefore = *reinterpret_cast<uint64_t *>(b + 0x40);
     uint64_t layoutPhysBefore = *reinterpret_cast<uint64_t *>(b + 0xc8);
     uint64_t layoutAuxBefore = *reinterpret_cast<uint64_t *>(b + 0xc0);
-    rnNote("scanout memory %p init=%d before-write +0x40=%llx +0xc0=%llx +0xc8=%llx expected phys=%llx bytes=%llu", (void *)m, initOK,
+    rnNote("scanout memory %p init-returned before-write +0x40=%llx +0xc0=%llx +0xc8=%llx expected phys=%llx bytes=%llu", (void *)m,
            layoutLengthBefore, layoutAuxBefore, layoutPhysBefore, phys, bytes);
     *reinterpret_cast<uint64_t *>(b + 0x40) = bytes;
     *reinterpret_cast<uint64_t *>(b + 0xc8) = phys;
@@ -614,7 +614,7 @@ long RedNaviDisplayPipe::initFramebufferResource(unsigned int index, IOAccelReso
     uint64_t layoutPhysAfter = *reinterpret_cast<uint64_t *>(b + 0xc8);
     rnNote("scanout memory %p after-write +0x40=%llx +0xc8=%llx", (void *)m, layoutLengthAfter, layoutPhysAfter);
     if (rnOrderedInherit() && gSelf) {
-        gSelf->setProperty("display-resource-init-ok", initOK ? kOSBooleanTrue : kOSBooleanFalse);
+        gSelf->setProperty("display-resource-init-returned", kOSBooleanTrue);
         gSelf->setProperty("display-resource-phys", phys, 64);
         gSelf->setProperty("display-resource-pitch", pitch, 64);
         gSelf->setProperty("display-resource-height", height, 64);
