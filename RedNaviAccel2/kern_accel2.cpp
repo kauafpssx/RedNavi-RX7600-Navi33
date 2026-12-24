@@ -259,12 +259,20 @@ public:
 static_assert(sizeof(RedNaviScanoutMemory) == 272, "IOAccelVidMemory is 272 bytes in the registry");
 OSDefineMetaClassAndStructors(RedNaviScanoutMemory, IOAccelVidMemory)
 void RedNaviScanoutMemory::rnPad0() {} void RedNaviScanoutMemory::rnPad1() {} void RedNaviScanoutMemory::rnPad2() {} void RedNaviScanoutMemory::rnPad3() {}
+static volatile uint32_t gScanoutSegmentLogCount = 0;
 long RedNaviScanoutMemory::getPhysicalSegment(unsigned long long offset, unsigned long long *length) {
     uint8_t *b = reinterpret_cast<uint8_t *>(this);
     uint64_t total = *reinterpret_cast<uint64_t *>(b + 0x40), phys = *reinterpret_cast<uint64_t *>(b + 0xc8);
-    if (offset >= total) { if (length) *length = 0; return 0; }
+    uint32_t logIndex = __sync_fetch_and_add(&gScanoutSegmentLogCount, 1);
+    if (offset >= total) {
+        if (length) *length = 0;
+        if (logIndex < 8) rnNote("scanout segment #%u object=%p offset=%llu total=%llu phys=%llx result=0 length=0", logIndex, (void *)this, offset, total, phys);
+        return 0;
+    }
     if (length) *length = total - offset;
-    return static_cast<long>(phys + offset);
+    long result = static_cast<long>(phys + offset);
+    if (logIndex < 8) rnNote("scanout segment #%u object=%p offset=%llu total=%llu phys=%llx result=%lx length=%llu", logIndex, (void *)this, offset, total, phys, (unsigned long)result, total - offset);
+    return result;
 }
 long RedNaviScanoutMemory::allocPhysical() { return 1; }     // nothing to allocate: the surface exists
 long RedNaviScanoutMemory::deallocPhysical() { return 1; }   // and is not ours to free
@@ -568,35 +576,55 @@ static bool provNumber(IOService *prov, const char *key, uint64_t *out) {
     return true;
 }
 long RedNaviDisplayPipe::initFramebufferResource(unsigned int index, IOAccelResource2 *res) {
+    rnTrace("scanout initFramebufferResource: enter");
     uint32_t nores = 0;
     PE_parse_boot_argn("rednavi_accel2_pipe_nores", &nores, sizeof(nores));
     rnNote("RedNaviDisplayPipe::initFramebufferResource(%u, %p), %s", index, (void *)res, nores ? "no resource registered" : "scanout memory");
-    if (nores) return 0;
-    // The scanout the probe published (physical address, pitch and height of the live mode) is read from the framebuffer's provider.
+    if (nores) { rnTrace("scanout initFramebufferResource: disabled by nores"); return 0; }
     IOService *prov = gFb ? gFb->getProvider() : nullptr;
     uint64_t phys = 0, pitch = 0, height = 0;
     if (!provNumber(prov, "fb-scanout-phys", &phys) || !provNumber(prov, "fb-pitch", &pitch) || !provNumber(prov, "fb-height", &height) || !phys || !pitch || !height) {
         rnNote("initFramebufferResource: no usable scanout (phys %llx, pitch %llu, height %llu): NULL", phys, pitch, height);
+        rnTrace("scanout initFramebufferResource: invalid provider properties");
         return 0;
     }
     if (rnOrderedInherit()) {
         if (!gSelf || !res || !prov || !rn_display::propBool(prov, "gfx-queue-ready") ||
             !rn_display::propBool(prov, "rednavi-fb-ready") ||
             pitch > UINT32_MAX || height > UINT32_MAX || phys > UINT64_MAX - pitch * height) {
+            rnNote("scanout ordered gate rejected: self=%d resource=%d provider=%d queue=%d fb-ready=%d phys=%llx pitch=%llu height=%llu", !!gSelf, !!res, !!prov,
+                   prov ? rn_display::propBool(prov, "gfx-queue-ready") : 0, prov ? rn_display::propBool(prov, "rednavi-fb-ready") : 0, phys, pitch, height);
+            rnTrace("scanout initFramebufferResource: ordered gate rejected");
             return 0;
         }
     }
     uint64_t bytes = pitch * height;
     RedNaviScanoutMemory *m = OSTypeAlloc(RedNaviScanoutMemory);
-    if (!m) return 0;
-    m->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);
+    if (!m) { rnTrace("scanout initFramebufferResource: allocation failed"); return 0; }
+    bool initOK = m->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);
     uint8_t *b = reinterpret_cast<uint8_t *>(m);
-    if (!rnOrderedInherit())
-        rnNote("scanout memory %p after init: +0x40 %llx, +0xc0 %llx, +0xc8 %llx", (void *)m, *reinterpret_cast<uint64_t *>(b + 0x40), *reinterpret_cast<uint64_t *>(b + 0xc0), *reinterpret_cast<uint64_t *>(b + 0xc8));
+    uint64_t layoutLengthBefore = *reinterpret_cast<uint64_t *>(b + 0x40);
+    uint64_t layoutPhysBefore = *reinterpret_cast<uint64_t *>(b + 0xc8);
+    uint64_t layoutAuxBefore = *reinterpret_cast<uint64_t *>(b + 0xc0);
+    rnNote("scanout memory %p init=%d before-write +0x40=%llx +0xc0=%llx +0xc8=%llx expected phys=%llx bytes=%llu", (void *)m, initOK,
+           layoutLengthBefore, layoutAuxBefore, layoutPhysBefore, phys, bytes);
     *reinterpret_cast<uint64_t *>(b + 0x40) = bytes;
     *reinterpret_cast<uint64_t *>(b + 0xc8) = phys;
-    if (rnOrderedInherit()) gSelf->setProperty("display-resource-bytes", bytes, 64);
-    else rnNote("scanout memory: physical %llx, %llu bytes (pitch %llu x height %llu)", phys, bytes, pitch, height);
+    uint64_t layoutLengthAfter = *reinterpret_cast<uint64_t *>(b + 0x40);
+    uint64_t layoutPhysAfter = *reinterpret_cast<uint64_t *>(b + 0xc8);
+    rnNote("scanout memory %p after-write +0x40=%llx +0xc8=%llx", (void *)m, layoutLengthAfter, layoutPhysAfter);
+    if (rnOrderedInherit() && gSelf) {
+        gSelf->setProperty("display-resource-init-ok", initOK ? kOSBooleanTrue : kOSBooleanFalse);
+        gSelf->setProperty("display-resource-phys", phys, 64);
+        gSelf->setProperty("display-resource-pitch", pitch, 64);
+        gSelf->setProperty("display-resource-height", height, 64);
+        gSelf->setProperty("display-resource-bytes", bytes, 64);
+        gSelf->setProperty("display-resource-layout-length", layoutLengthAfter, 64);
+        gSelf->setProperty("display-resource-layout-phys", layoutPhysAfter, 64);
+    } else {
+        rnNote("scanout memory: physical %llx, %llu bytes (pitch %llu x height %llu)", phys, bytes, pitch, height);
+    }
+    rnTrace("scanout initFramebufferResource: resource prepared");
     gScanout[gScanoutNext] = m; gScanoutNext = (gScanoutNext + 1) % kScanoutRing; if (gScanoutCount < kScanoutRing) gScanoutCount++;
     return reinterpret_cast<long>(m);
 }
@@ -1041,7 +1069,10 @@ bool RedNaviAccel2::start(IOService *provider) {
     bool ok = IOGraphicsAccelerator2::start(provider);
     rnTrace("accel2 start: family start returned");
     rnNote("family start -> %s", ok ? "true" : "false");
-    if (!ok || gStage < 3) return ok;
+    if (!ok || gStage < 3) {
+        rnTrace(ok ? "accel2 start: stage below 3" : "accel2 start: family failed");
+        return ok;
+    }
     // What the Intel accelerator publishes and the family leaves to the subclass (docs/M6_ACCELERATOR_STUDY.md, section 3): WindowServer looks for the display pipe of each
     // framebuffer through these ("Unable to find display pipe for IOFB service" otherwise, and the display has no Metal composite destination). Boot-arg rednavi_accel2_pipe=0 leaves them out.
     uint32_t pipe = 1;
@@ -1056,7 +1087,9 @@ bool RedNaviAccel2::start(IOService *provider) {
     setProperty("display-bringup-mode", rn_display::bringupModeName(gBringupMode));
     if (rnOrderedInherit()) {
         // Register before the deferred framebuffer match runs.
+        rnTrace("accel2 start: ordered registerService enter");
         registerService();
+        rnTrace("accel2 start: ordered registerService returned");
         IOLockLock(gUpLock);
         gRegistered = gStarted = true;
         IOLockUnlock(gUpLock);
@@ -1243,6 +1276,7 @@ bool RedNaviAccel2::configIsHeadless() {
 }
 
 void *RedNaviAccel2::newDisplayPipe() {
+    rnTrace("pipe newDisplayPipe: enter");
     // Boot-arg rednavi_accel2_legacy_pipe=1 hands the family an IOAccelLegacyDisplayPipe (896 bytes, a family class: the scanout and "accelerator backed" side of the pipe) instead of what the
     // family's own newDisplayPipe makes; the class of what it makes is logged. The measurement of 2026-11-07: the family stores the accelerator at +0x88, the display machine at +0x90
     // and the framebuffer at +0x98 of whichever pipe it is given. The family's own factory is NOT called when the legacy pipe is asked for and the object it makes is never released here:
@@ -1252,6 +1286,7 @@ void *RedNaviAccel2::newDisplayPipe() {
     if (ours || rnOrderedInherit()) {
         RedNaviDisplayPipe *rp = OSTypeAlloc(RedNaviDisplayPipe);
         rnNote("newDisplayPipe -> %p (RedNaviDisplayPipe, %u bytes)", (void *)rp, (unsigned)sizeof(RedNaviDisplayPipe));
+        rnTrace(rp ? "pipe newDisplayPipe: RedNaviDisplayPipe allocated" : "pipe newDisplayPipe: allocation failed");
         return rp;
     }
     uint32_t legacy = 0;
@@ -1272,17 +1307,22 @@ void *RedNaviAccel2::newDisplayPipe() {
     return p;
 }
 void *RedNaviAccel2::createDisplayPipe(IOFramebuffer *fb, unsigned int index) {
+    rnTrace("pipe createDisplayPipe: enter");
     rnNote("createDisplayPipe(%p %s, %u)", (void *)fb, fb ? fb->getName() : "-", index);
-    if (fb && !gFb) { fb->retain(); gFb = fb; }
+    if (fb && !gFb) { fb->retain(); gFb = fb; rnTrace("pipe createDisplayPipe: framebuffer retained"); }
     void *r = IOGraphicsAccelerator2::createDisplayPipe(fb, index);
     rnNote("createDisplayPipe -> %p", r);
+    rnTrace(r ? "pipe createDisplayPipe: family returned pipe" : "pipe createDisplayPipe: family returned null");
     if (rnOrderedInherit()) {
         if (r && fb && fb == gFb && index == 0) {
             IOLockLock(gUpLock);
             gOrderedPipeCreated = true;
             IOLockUnlock(gUpLock);
             setProperty("display-pipe-created", kOSBooleanTrue);
+            rnTrace("pipe createDisplayPipe: framebuffer association accepted");
             rnMaybeBringUp();
+        } else {
+            rnTrace("pipe createDisplayPipe: ordered pipe not accepted");
         }
         return r;
     }
