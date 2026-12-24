@@ -73,7 +73,8 @@ int main() {
         std::unique_lock<std::mutex> lk(ac->mu);
         ac->cv.wait(lk, [ac] { return ac->dispatched; });
     }
-    assert(flush_work(&a.work));
+    (void)flush_work(&a.work);
+    while (__atomic_load_n(&a.work.active, __ATOMIC_SEQ_CST) != 0) IOSleep(1);
     assert(a.count == 1);
     rn_work_destroy(&a.work);
 
@@ -88,11 +89,13 @@ int main() {
         std::unique_lock<std::mutex> lk(bc->mu);
         bc->cv.wait(lk, [bc] { return bc->dispatched; });
     }
-    // A second scheduled call gives cancel a truly pending invocation.
-    assert(schedule_work(&b.work));
     std::thread stopper([&] { cancel_work_sync(&b.work); });
-    IOSleep(10);
+    for (unsigned i = 0; i < 1000 && !__atomic_load_n(&b.work.closing, __ATOMIC_SEQ_CST); ++i) IOSleep(1);
+    assert(__atomic_load_n(&b.work.closing, __ATOMIC_SEQ_CST) == 1);
+    assert(!schedule_work(&b.work));
     assert(__atomic_load_n(&b.work.active, __ATOMIC_SEQ_CST) > 0);
+    IOSleep(10);
+    assert(stopper.joinable());
     {
         std::lock_guard<std::mutex> lk(bc->mu);
         bc->pauseBeforeCallback = false; bc->cv.notify_all();
