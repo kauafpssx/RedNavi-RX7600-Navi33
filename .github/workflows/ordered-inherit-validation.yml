@@ -26,6 +26,10 @@ jobs:
           curl --fail --location --retry 3 \
             https://raw.githubusercontent.com/kauafpssx/RedNavi-RX7600-Navi33/feat/generic-asic-display-arch/ci/fetch_navi33_firmware.sh \
             -o /tmp/fetch_navi33_firmware.sh
+          mkdir -p ci
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/kauafpssx/RedNavi-RX7600-Navi33/feat/generic-asic-display-arch/ci/firmware-20261019.sha256 \
+            -o ci/firmware-20261019.sha256
           sh /tmp/fetch_navi33_firmware.sh
           mkdir -p build/fw33
           python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
