@@ -1,0 +1,74 @@
+name: RedNavi ordered-inherit scanout diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [diag/scanout-contract-25g450]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable diagnostic base
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          printf 'source_commit=%s\nbase_commit=4df21cefc7c09bfa33439dc9d490de9d78ac6bfc\n' "$actual" > build-commit.txt
+      - name: Fetch Navi33 firmware and run host tests
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/acidanthera/MacKernelSDK.git
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/kauafpssx/RedNavi-RX7600-Navi33/feat/generic-asic-display-arch/ci/fetch_navi33_firmware.sh \
+            -o /tmp/fetch_navi33_firmware.sh
+          mkdir -p ci
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/kauafpssx/RedNavi-RX7600-Navi33/feat/generic-asic-display-arch/ci/firmware-20261019.sha256 \
+            -o ci/firmware-20261019.sha256
+          sh /tmp/fetch_navi33_firmware.sh
+          mkdir -p build/fw33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
+          make test | tee make-test.log
+      - name: Audit diagnostic-only source and build Navi33 kexts
+        run: |
+          set -euo pipefail
+          python3 ci/audit_scanout_diagnostics.py
+          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" all | tee build.log
+          for k in RedNavi RedNaviFB RedNaviAccel2; do
+            b="build/Release/$k.kext"
+            test -d "$b"
+            codesign --verify --deep --strict "$b"
+            test -s "$b/Contents/MacOS/$k"
+            otool -L "$b/Contents/MacOS/$k" > "$k-dependencies.txt"
+            dwarfdump --uuid "$b/Contents/MacOS/$k" > "$k-uuid.txt"
+            shasum -a 256 "$b/Contents/MacOS/$k" > "$k-sha256.txt"
+          done
+      - name: Package isolated diagnostic artifact
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          cp -R build/Release/RedNavi.kext build/Release/RedNaviFB.kext build/Release/RedNaviAccel2.kext artifact/
+          cp build-commit.txt make-test.log build.log artifact/
+          cp *-dependencies.txt *-uuid.txt *-sha256.txt artifact/
+          {
+            echo 'purpose=diagnostic-only ordered-inherit scanout instrumentation'
+            echo 'behavior=existing decisions and return values preserved'
+            echo 'target=macOS Tahoe 25G450 / Darwin 25.6.0'
+            echo 'physical_abi_validation=not performed on runner'
+            sw_vers
+            xcodebuild -version
+          } > artifact/COMPATIBILITY.txt
+          ditto -c -k --sequesterRsrc --keepParent artifact RedNavi-scanout-diagnostics-25G450.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-scanout-diagnostics-25G450
+          path: RedNavi-scanout-diagnostics-25G450.zip
