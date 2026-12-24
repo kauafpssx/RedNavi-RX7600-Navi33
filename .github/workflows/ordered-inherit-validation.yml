@@ -1,0 +1,66 @@
+name: ordered-inherit Navi33 validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experimental/ordered-inherit
+          persist-credentials: false
+      - name: Validate source revision
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 8a37c82 HEAD
+          git rev-parse HEAD > build-commit.txt
+      - name: Build firmware and run host tests
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/acidanthera/MacKernelSDK.git
+          sh ci/fetch_navi33_firmware.sh
+          mkdir -p build/fw33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
+          make test | tee make-test.log
+      - name: Build Navi33 kext chain
+        run: |
+          set -euo pipefail
+          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" all | tee build.log
+          test -d build/Release/RedNavi.kext
+          test -d build/Release/RedNaviFB.kext
+          test -d build/Release/RedNaviAccel2.kext
+      - name: Audit ordered-inherit gates and bundles
+        run: |
+          set -euo pipefail
+          grep -R -n 'rednavi-fb-ready\|gfx-queue-ready\|display-fixed-mode\|uapi-version' RedNavi RedNaviFB RedNaviAccel2 > gate-audit.txt
+          grep -q 'rednavi-fb-ready.*kOSBooleanTrue' RedNavi/kern_probe.cpp
+          grep -q 'gfx-queue-ready' RedNavi/kern_probe.cpp
+          for k in RedNavi RedNaviFB RedNaviAccel2; do
+            b="build/Release/$k.kext"; codesign --verify --deep --strict "$b"
+            /usr/bin/file "$b/Contents/MacOS/$k" || true
+            otool -L "$b/Contents/MacOS/$k" > "$k-dependencies.txt"
+          done
+          cat > compatibility-report.txt <<'EOF'
+          Ordered-inherit validation report
+          Target: macOS Tahoe 25G450 / Darwin 25.6.0 / x86_64
+          Host tests and compilation are not physical IOAcceleratorFamily2 validation.
+          No HDMI/DP modesetting enabled by this workflow.
+          Physical validation still required: GOP inheritance, RedNaviFB match, Accel2 ABI,
+          WindowServer stability, Vulkan, Metal and recovery after inheritGopPipe failure.
+          EOF
+      - name: Package report
+        run: |
+          mkdir -p artifact
+          cp -R build/Release/*.kext artifact/
+          cp build-commit.txt make-test.log build.log gate-audit.txt compatibility-report.txt artifact/
+          cp *-dependencies.txt artifact/ 2>/dev/null || true
+          ditto -c -k --sequesterRsrc --keepParent artifact RedNavi-ordered-inherit-validation.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-ordered-inherit-validation
+          path: RedNavi-ordered-inherit-validation.zip
