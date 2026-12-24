@@ -668,7 +668,9 @@ static bool rnBootConsoleOn(IOPCIDevice *dev) {
 
 IOService *RedNaviProbe::probe(IOService *provider, SInt32 *score) {
     IOPCIDevice *dev = OSDynamicCast(IOPCIDevice, provider);
-    if (!dev || !IOService::probe(provider, score)) return nullptr;
+    IOLog("RedNaviProbeDiag: probe enter provider=%p dev=%p score=%d\\n", provider, dev, score ? *score : -1);
+    if (!dev) { IOLog("RedNaviProbeDiag: probe reject provider class\\n"); return nullptr; }
+    if (!IOService::probe(provider, score)) { IOLog("RedNaviProbeDiag: probe reject base match\\n"); return nullptr; }
     uint32_t vramMB = 0;
     dev->setMemoryEnable(true);
     if (IOMemoryMap *map = dev->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress0 + kRNRegBar * 4)) {
@@ -680,6 +682,7 @@ IOService *RedNaviProbe::probe(IOService *provider, SInt32 *score) {
     const bool display = path == RN_DISPLAY_OWN || (path == RN_DISPLAY_INHERIT && rnBootConsoleOn(dev));
     OSString *category = OSDynamicCast(OSString, getProperty(gIOMatchCategoryKey));
     const bool fbSlot = category && category->isEqualTo("IOFramebuffer");
+    IOLog("RedNaviProbeDiag: probe vendor=%04x device=%04x vramMB=%u path=%d display=%d category=%s fbSlot=%d accepted=%d\\n", dev->configRead16(kIOPCIConfigVendorID), dev->configRead16(kIOPCIConfigDeviceID), vramMB, static_cast<int>(path), display ? 1 : 0, category ? category->getCStringNoCopy() : "(null)", fbSlot ? 1 : 0, display == fbSlot ? 1 : 0);
     return display == fbSlot ? this : nullptr;
 }
 
@@ -6708,9 +6711,11 @@ void RedNaviProbe::loadDmcub() {
 }
 
 bool RedNaviProbe::start(IOService *provider) {
-    if (!IOService::start(provider)) return false;
+    IOLog("RedNaviProbeDiag: start enter provider=%p\\n", provider);
+    if (!IOService::start(provider)) { IOLog("RedNaviProbeDiag: start base failed\\n"); return false; }
     pci = OSDynamicCast(IOPCIDevice, provider);
-    if (!pci) return false;
+    if (!pci) { IOLog("RedNaviProbeDiag: start provider is not PCI\\n"); return false; }
+    IOLog("RedNaviProbeDiag: start PCI vendor=%04x device=%04x\\n", pci->configRead16(kIOPCIConfigVendorID), pci->configRead16(kIOPCIConfigDeviceID));
     {   // Keep the last stage of the previous boot: a boot that stopped on the splash is overwritten by the next boot that works. `nvram rednavi-trace-prev` after any boot.
         IORegistryEntry *opt = IORegistryEntry::fromPath("/options", gIODTPlane);
         if (opt) {
