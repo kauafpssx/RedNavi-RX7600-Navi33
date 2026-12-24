@@ -29,48 +29,44 @@ jobs:
           GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
           make CXXFLAGS_EXTRA=-DRN_DIAGNOSTIC_PROBE RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-diag all
           test "$(git rev-parse HEAD)" = c446ee5751d3062e2e92d78f21ff16c5de1da83c
-      - name: Create diagnostic personality without changing behavior
+      - name: Create signed IOFramebuffer variants
         run: |
           set -euo pipefail
-          mkdir -p build/probe-diagnostic
-          cp -R build/Release-diag/RedNavi.kext build/probe-diagnostic/RedNavi.kext
           python3 - <<'PY'
           import plistlib
-          p='build/probe-diagnostic/RedNavi.kext/Contents/Info.plist'
-          d=plistlib.load(open(p,'rb'))
-          d['IOKitPersonalities']={'RedNaviProbeReadOnly': d['IOKitPersonalities']['RedNaviProbeReadOnly']}
-          plistlib.dump(d,open(p,'wb'),fmt=plistlib.FMT_XML,sort_keys=False)
+          import shutil, pathlib
+          src=pathlib.Path('build/Release-diag/RedNavi.kext')
+          for score in (0, 30000):
+              out=pathlib.Path(f'build/ioframe-{score}')
+              shutil.copytree(src, out/'RedNavi.kext')
+              p=out/'RedNavi.kext/Contents/Info.plist'
+              d=plistlib.load(open(p,'rb'))
+              pers=d['IOKitPersonalities']['RedNaviProbeReadOnly']
+              pers['IOMatchCategory']='IOFramebuffer'
+              pers['IOProbeScore']=score
+              d['IOKitPersonalities']={'RedNaviProbeReadOnly': pers}
+              plistlib.dump(d,open(p,'wb'),fmt=plistlib.FMT_XML,sort_keys=False)
           PY
-          rm -rf build/probe-diagnostic/RedNavi.kext/Contents/_CodeSignature
-          codesign --force --sign - --deep build/probe-diagnostic/RedNavi.kext
-          codesign --verify --deep --strict build/probe-diagnostic/RedNavi.kext
-          file build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
-          otool -L build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
-          shasum -a 256 build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
-          BIN=build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
-          grep -a -q 'RedNaviProbeDiag' "$BIN"
-          python3 - <<'PY'
-          import plistlib
-          d=plistlib.load(open('build/probe-diagnostic/RedNavi.kext/Contents/Info.plist','rb'))
+          for score in 0 30000; do
+            k="build/ioframe-$score/RedNavi.kext"; rm -rf "$k/Contents/_CodeSignature"
+            codesign --force --sign - --deep "$k"
+            codesign --verify --deep --strict "$k"
+            BIN="$k/Contents/MacOS/RedNavi"; grep -a -q RedNaviProbeDiag "$BIN"
+            otool -L "$BIN" > "build/ioframe-$score/dependencies.txt"
+            python3 - "$k/Contents/Info.plist" "$score" <<'PY'
+          import plistlib,sys
+          d=plistlib.load(open(sys.argv[1],'rb')); p=d['IOKitPersonalities']['RedNaviProbeReadOnly']
           assert list(d['IOKitPersonalities']) == ['RedNaviProbeReadOnly']
-          assert d['IOKitPersonalities']['RedNaviProbeReadOnly']['IOMatchCategory'] == 'RedNaviProbe'
+          assert p['IOMatchCategory']=='IOFramebuffer' and p['IOProbeScore']==int(sys.argv[2])
           PY
-          NEW_SHA=$(shasum -a 256 "$BIN" | awk '{print $1}')
-          test "$NEW_SHA" != 4fb6a16c75b2369b86b604c858993543
-          test "$NEW_SHA" != af012c334476f2d740a42eb2882445c54e3b555bda16b4d744730e8b3befba5f
-          codesign --verify --deep --strict build/probe-diagnostic/RedNavi.kext
-          otool -L "$BIN" > build/probe-diagnostic/dependencies.txt
-          test $? -eq 0
-      - name: Package diagnostic artifact
+          done
+      - name: Package signed variants
         run: |
-          cp ci/README-NAVI33.md build/probe-diagnostic/README-original-build.md
-          cat > build/probe-diagnostic/README-probe-diagnostic.txt <<'EOF'
-          Diagnostic probe-only build. It logs RedNaviProbeDiag lines for PCI matching,
-          base IOService matching, display path, category, fbSlot and final probe result.
-          It has only RedNaviProbeReadOnly and does not add framebuffer, Metal or RADV.
-          EOF
-          ditto -c -k --sequesterRsrc --keepParent build/probe-diagnostic RedNavi-probe-diagnostic.zip
+          ditto -c -k --sequesterRsrc --keepParent build/ioframe-0 RedNavi-ioframe-score0.zip
+          ditto -c -k --sequesterRsrc --keepParent build/ioframe-30000 RedNavi-ioframe-score30000.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: RedNavi-Navi33-probe-diagnostic-2beaeed
-          path: RedNavi-probe-diagnostic.zip
+          name: RedNavi-Navi33-ioframe-variants
+          path: |
+            RedNavi-ioframe-score0.zip
+            RedNavi-ioframe-score30000.zip
