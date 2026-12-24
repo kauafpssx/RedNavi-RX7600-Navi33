@@ -1,4 +1,4 @@
-name: Clean traceable Navi33 build
+name: Diagnostic traceable Navi33 build
 on:
   push:
     branches: [ci/clean-traceable-3611c1c]
@@ -20,7 +20,7 @@ jobs:
           test "$(git rev-parse HEAD)" = 3611c1c2f08c9b50a17a7522045e7dc9487da7cd
           rm -rf build
           mkdir -p build
-      - name: Build Navi33
+      - name: Build instrumented Navi33
         run: |
           set -euo pipefail
           git clone https://github.com/acidanthera/MacKernelSDK.git
@@ -33,20 +33,23 @@ jobs:
           python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
           python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
           GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
-          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all
-      - name: Manifest provenance and Mach-O UUIDs
+          make CXXFLAGS_EXTRA=-DRN_DIAGNOSTIC_PROBE RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all
+      - name: Validate instrumentation and package
         run: |
           set -euo pipefail
           rm -rf build/traceable
           mkdir -p build/traceable
           cp -R build/Release-navi33/*.kext build/traceable/
+          BIN=build/traceable/RedNavi.kext/Contents/MacOS/RedNavi
+          grep -a -q 'RedNaviProbeDiag' "$BIN"
           printf 'source_commit=' > build/traceable/MANIFEST.txt
           git rev-parse HEAD >> build/traceable/MANIFEST.txt
+          printf 'instrumentation=RN_DIAGNOSTIC_PROBE\n' >> build/traceable/MANIFEST.txt
           sw_vers >> build/traceable/MANIFEST.txt
           find build/traceable -type f -perm -111 -print0 | xargs -0 shasum -a 256 >> build/traceable/MANIFEST.txt
           find build/traceable -name Info.plist -print >> build/traceable/MANIFEST.txt
-          ditto -c -k --sequesterRsrc --keepParent build/traceable RedNavi-Navi33-traceable.zip
+          ditto -c -k --sequesterRsrc --keepParent build/traceable RedNavi-Navi33-diagnostic-traceable.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: RedNavi-Navi33-traceable-3611c1c
-          path: RedNavi-Navi33-traceable.zip
+          name: RedNavi-Navi33-diagnostic-traceable-3611c1c
+          path: RedNavi-Navi33-diagnostic-traceable.zip
