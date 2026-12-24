@@ -23,7 +23,10 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/acidanthera/MacKernelSDK.git
-          sh ci/fetch_navi33_firmware.sh
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/kauafpssx/RedNavi-RX7600-Navi33/feat/generic-asic-display-arch/ci/fetch_navi33_firmware.sh \
+            -o /tmp/fetch_navi33_firmware.sh
+          sh /tmp/fetch_navi33_firmware.sh
           mkdir -p build/fw33
           python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
           python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
