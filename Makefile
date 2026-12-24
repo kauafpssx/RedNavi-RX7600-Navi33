@@ -198,6 +198,9 @@ clean:
 # Host tests for the pure parts of the compat layer (they run on the Mac, not in the kernel).
 test:
 	@mkdir -p build
+	clang++ -std=c++17 -Wall -Wextra -Werror -pthread -DRN_HOST_TEST -Itests/host/workqueue_mock -Itests/host/mock -Icompat/include \
+		tests/host/workqueue_test.cpp compat/src/rn_workqueue.cpp -o build/workqueue_test
+	./build/workqueue_test
 	clang -std=gnu11 -Wall -Wextra -Werror -IRedNaviMTL tests/host/air_abi_test.c -o build/air_abi_test
 	./build/air_abi_test
 	clang++ -std=c++17 -Wall -DRN_HOST_TEST -Icompat/include tests/host/compat_test.cpp tests/host/host_hooks.cpp \

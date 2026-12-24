@@ -22,6 +22,9 @@ struct work_struct {
     void *impl;
     volatile int pending;
     volatile int running;
+    void *gate;                 // IOLock: serializes enqueue with cancel/destroy
+    volatile int active;       // accepted invocations, including dispatched callbacks
+    volatile int closing;      // prevents requeue while draining
 };
 
 struct delayed_work {

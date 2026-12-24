@@ -1,0 +1,68 @@
+name: Navi33 diagnostic workqueue KPI
+on:
+  push:
+    branches: [fix/workqueue-kpi-tahoe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source and test workqueue races
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor f72a46ea7df37354e96899fab5e50b5cec1d63e3 HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rm -rf build
+          make test > make-test.log 2>&1 || { cat make-test.log; exit 1; }
+          cat make-test.log
+      - name: Build diagnostic Navi33 kext
+        run: |
+          set -euo pipefail
+          git clone https://github.com/acidanthera/MacKernelSDK.git
+          git -C MacKernelSDK checkout --detach 3f750085caa17ec3a7880f11c11bf4f48cd6a164
+          sh ci/fetch_navi33_firmware.sh > firmware.log 2>&1 || { cat firmware.log; exit 1; }
+          mkdir -p build/fw33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
+          make RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 build/Release-navi33/RedNavi.kext > build.log 2>&1 || { cat build.log; exit 1; }
+          cat build.log
+      - name: Audit binary and package
+        run: |
+          set -euo pipefail
+          B=build/Release-navi33/RedNavi.kext
+          EXE="$B/Contents/MacOS/RedNavi"
+          test -f "$EXE"
+          codesign --verify --strict --verbose=2 "$B" > codesign.log 2>&1
+          plutil -lint "$B/Contents/Info.plist" > plist.log
+          grep -a -q RedNaviProbeDiag "$EXE"
+          nm -u "$EXE" > undefined-symbols.txt
+          if grep -q '_thread_call_cancel_wait' undefined-symbols.txt; then echo 'private cancel_wait still referenced'; exit 1; fi
+          grep -q '_thread_call_cancel' undefined-symbols.txt
+          if grep -q 'com.apple.kpi.private' "$B/Contents/Info.plist"; then echo 'private KPI declared'; exit 1; fi
+          otool -L "$EXE" > dependencies.txt
+          dwarfdump --uuid "$EXE" > uuid.txt
+          shasum -a 256 "$EXE" > sha256.txt
+          mkdir -p artifact
+          cp -R "$B" artifact/
+          cp make-test.log firmware.log build.log codesign.log plist.log undefined-symbols.txt dependencies.txt uuid.txt sha256.txt artifact/
+          {
+            echo "source_commit=$(git rev-parse HEAD)"
+            echo "base_commit=f72a46ea7df37354e96899fab5e50b5cec1d63e3"
+            echo "mac_kernel_sdk=3f750085caa17ec3a7880f11c11bf4f48cd6a164"
+            echo 'firmware=linux-firmware-20261019'
+            shasum -a 256 ci/fetch_navi33_firmware.sh ci/firmware-20261019.sha256
+            cat uuid.txt sha256.txt
+            echo 'Target AuxKC linking on Tahoe 25G450 remains a physical-system check.'
+          } > artifact/MANIFEST.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-Navi33-diagnostic-workqueue-kpi
+          path: artifact/
+          if-no-files-found: error
