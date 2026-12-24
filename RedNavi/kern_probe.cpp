@@ -668,7 +668,20 @@ static bool rnBootConsoleOn(IOPCIDevice *dev) {
 
 IOService *RedNaviProbe::probe(IOService *provider, SInt32 *score) {
     IOPCIDevice *dev = OSDynamicCast(IOPCIDevice, provider);
-    if (!dev || !IOService::probe(provider, score)) return nullptr;
+    if (!dev) {
+#ifdef RN_DIAGNOSTIC_PROBE
+        IOLog("RedNaviProbeDiag: provider is not IOPCIDevice\\n");
+#endif
+        return nullptr;
+    }
+    bool baseMatch = IOService::probe(provider, score);
+#ifdef RN_DIAGNOSTIC_PROBE
+    IOLog("RedNaviProbeDiag: probe called vendor=%04x device=%04x subvendor=%04x subdevice=%04x score=%d baseMatch=%d\\n",
+          dev->configRead16(kIOPCIConfigVendorID), dev->configRead16(kIOPCIConfigDeviceID),
+          dev->configRead16(kIOPCIConfigSubSystemVendorID), dev->configRead16(kIOPCIConfigSubSystemID),
+          score ? *score : -1, baseMatch ? 1 : 0);
+#endif
+    if (!baseMatch) return nullptr;
     uint32_t vramMB = 0;
     dev->setMemoryEnable(true);
     if (IOMemoryMap *map = dev->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress0 + kRNRegBar * 4)) {
@@ -680,6 +693,11 @@ IOService *RedNaviProbe::probe(IOService *provider, SInt32 *score) {
     const bool display = path == RN_DISPLAY_OWN || (path == RN_DISPLAY_INHERIT && rnBootConsoleOn(dev));
     OSString *category = OSDynamicCast(OSString, getProperty(gIOMatchCategoryKey));
     const bool fbSlot = category && category->isEqualTo("IOFramebuffer");
+#ifdef RN_DIAGNOSTIC_PROBE
+    IOLog("RedNaviProbeDiag: vramMB=%u path=%d display=%d category=%s fbSlot=%d result=%d\\n",
+          vramMB, (int)path, display ? 1 : 0, category ? category->getCStringNoCopy() : "(null)",
+          fbSlot ? 1 : 0, display == fbSlot ? 1 : 0);
+#endif
     return display == fbSlot ? this : nullptr;
 }
 

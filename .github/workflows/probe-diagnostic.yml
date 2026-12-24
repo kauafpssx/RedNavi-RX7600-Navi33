@@ -1,0 +1,61 @@
+name: Navi 33 RedNavi probe diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/generic-asic-display-arch]
+    paths:
+      - .github/workflows/probe-diagnostic.yml
+      - RedNavi/kern_probe.cpp
+permissions:
+  contents: read
+jobs:
+  probe-diagnostic:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2beaeed0717e79d4d62145dc624f7471471d5126
+          persist-credentials: false
+      - name: Build diagnostic probe
+        run: |
+          set -euo pipefail
+          git clone https://github.com/acidanthera/MacKernelSDK.git
+          git -C MacKernelSDK checkout --detach 3f750085caa17ec3a7880f11c11bf4f48cd6a164
+          sh ci/fetch_navi33_firmware.sh
+          mkdir -p build/fw33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
+          make CXXFLAGS_EXTRA=-DRN_DIAGNOSTIC_PROBE RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-diag all
+      - name: Create diagnostic personality without changing behavior
+        run: |
+          set -euo pipefail
+          mkdir -p build/probe-diagnostic
+          cp -R build/Release-diag/RedNavi.kext build/probe-diagnostic/RedNavi.kext
+          python3 - <<'PY'
+          import plistlib
+          p='build/probe-diagnostic/RedNavi.kext/Contents/Info.plist'
+          d=plistlib.load(open(p,'rb'))
+          d['IOKitPersonalities']={'RedNaviProbeReadOnly': d['IOKitPersonalities']['RedNaviProbeReadOnly']}
+          plistlib.dump(d,open(p,'wb'),fmt=plistlib.FMT_XML,sort_keys=False)
+          PY
+          rm -rf build/probe-diagnostic/RedNavi.kext/Contents/_CodeSignature
+          codesign --force --sign - --deep build/probe-diagnostic/RedNavi.kext
+          codesign --verify --deep --strict build/probe-diagnostic/RedNavi.kext
+          file build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
+          otool -L build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
+          shasum -a 256 build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
+      - name: Package diagnostic artifact
+        run: |
+          cp ci/README-NAVI33.md build/probe-diagnostic/README-original-build.md
+          cat > build/probe-diagnostic/README-probe-diagnostic.txt <<'EOF'
+          Diagnostic probe-only build. It logs RedNaviProbeDiag lines for PCI matching,
+          base IOService matching, display path, category, fbSlot and final probe result.
+          It has only RedNaviProbeReadOnly and does not add framebuffer, Metal or RADV.
+          EOF
+          ditto -c -k --sequesterRsrc --keepParent build/probe-diagnostic RedNavi-probe-diagnostic.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-Navi33-probe-diagnostic-2beaeed
+          path: RedNavi-probe-diagnostic.zip
