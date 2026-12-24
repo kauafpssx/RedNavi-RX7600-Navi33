@@ -1,6 +1,10 @@
 name: Navi 33 RedNavi probe-only
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/generic-asic-display-arch]
+    paths:
+      - .github/workflows/probe-only.yml
 
 permissions:
   contents: read
