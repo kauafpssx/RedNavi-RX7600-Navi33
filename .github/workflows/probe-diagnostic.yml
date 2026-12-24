@@ -48,7 +48,7 @@ jobs:
           otool -L build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
           shasum -a 256 build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
           BIN=build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
-          strings "$BIN" | grep -q 'RedNaviProbeDiag'
+          grep -a -q 'RedNaviProbeDiag' "$BIN"
           python3 - <<'PY'
           import plistlib
           d=plistlib.load(open('build/probe-diagnostic/RedNavi.kext/Contents/Info.plist','rb'))
