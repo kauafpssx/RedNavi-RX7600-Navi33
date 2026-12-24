@@ -22,12 +22,14 @@ missing = [item for item in required if item not in source]
 if missing:
     raise SystemExit("missing diagnostic markers: " + ", ".join(missing))
 
-# The current experiment records the init result, while keeping its previous
-# control flow. The result must not become a new success/failure gate.
-if 'bool initOK = m->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);' not in source:
-    raise SystemExit("scanout init call is not instrumented as expected")
+# init() is void in the SDK declaration. Record the return boundary and the
+# before/after layout without creating a new success/failure branch.
+if 'm->init(static_cast<IOGraphicsAccelerator2 *>(gSelf), nullptr, res, bytes, nullptr);' not in source:
+    raise SystemExit("scanout init call is missing")
+if 'display-resource-init-returned' not in source:
+    raise SystemExit("scanout init return-boundary property is missing")
 if 'if (!initOK)' in source or 'if (initOK)' in source:
-    raise SystemExit("diagnostic init result unexpectedly controls behavior")
+    raise SystemExit("diagnostic unexpectedly added an init-result gate")
 
 # Guard that the production return/offset calculations remain represented.
 for fragment in [
@@ -42,5 +44,5 @@ for fragment in [
         raise SystemExit("functional contract fragment missing: " + fragment)
 
 print("PASS: ordered pipe and scanout diagnostics present")
-print("PASS: init result is observed without becoming a behavior gate")
+print("PASS: init call return boundary is observed without a behavior gate")
 print("PASS: existing scanout range and family-delegation operations remain present")
