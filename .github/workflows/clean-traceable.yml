@@ -33,7 +33,7 @@ jobs:
           python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin build/fw33/psp_fw.h
           python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
           GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
-          make CXXFLAGS_EXTRA=-DRN_DIAGNOSTIC_PROBE RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all
+          make CXXFLAGS="-DRN_DIAGNOSTIC_PROBE" RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-navi33 all
       - name: Validate instrumentation and package
         run: |
           set -euo pipefail
