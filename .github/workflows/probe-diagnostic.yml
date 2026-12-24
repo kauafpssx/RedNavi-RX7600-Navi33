@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2beaeed0717e79d4d62145dc624f7471471d5126
+          ref: c446ee5751d3062e2e92d78f21ff16c5de1da83c
           persist-credentials: false
       - name: Build diagnostic probe
         run: |
@@ -28,6 +28,7 @@ jobs:
           python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin build/fw33/smu_fw.h
           GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 build/fw33/gc_fw.h
           make CXXFLAGS_EXTRA=-DRN_DIAGNOSTIC_PROBE RN_FW_DIR="$PWD/build/fw33" RN_FW_ASIC="Navi 33" RN_OUT_SUFFIX=-diag all
+          test "$(git rev-parse HEAD)" = c446ee5751d3062e2e92d78f21ff16c5de1da83c
       - name: Create diagnostic personality without changing behavior
         run: |
           set -euo pipefail
@@ -46,6 +47,19 @@ jobs:
           file build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
           otool -L build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
           shasum -a 256 build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
+          BIN=build/probe-diagnostic/RedNavi.kext/Contents/MacOS/RedNavi
+          strings "$BIN" | grep -q 'RedNaviProbeDiag'
+          python3 - <<'PY'
+          import plistlib
+          d=plistlib.load(open('build/probe-diagnostic/RedNavi.kext/Contents/Info.plist','rb'))
+          assert list(d['IOKitPersonalities']) == ['RedNaviProbeReadOnly']
+          assert d['IOKitPersonalities']['RedNaviProbeReadOnly']['IOMatchCategory'] == 'RedNaviProbe'
+          PY
+          NEW_SHA=$(shasum -a 256 "$BIN" | awk '{print $1}')
+          test "$NEW_SHA" != 4fb6a16c75b2369b86b604c858993543
+          test "$NEW_SHA" != af012c334476f2d740a42eb2882445c54e3b555bda16b4d744730e8b3befba5f
+          codesign --verify --deep --strict build/probe-diagnostic/RedNavi.kext
+          otool -L "$BIN" | grep -q 'IOKit'
       - name: Package diagnostic artifact
         run: |
           cp ci/README-NAVI33.md build/probe-diagnostic/README-original-build.md
