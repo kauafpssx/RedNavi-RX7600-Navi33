@@ -1,0 +1,107 @@
+name: AIR legacy compatibility
+on:
+  push:
+    branches: [ci/air-legacy-compat]
+    paths: [.github/workflows/air-legacy-compat.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: air-legacy-compat
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          mkdir -p artifact/logs artifact/lib artifact/bin
+          git clone --no-checkout https://github.com/Helemen7/rn-air2spirv.git translator-src
+          git -C translator-src checkout --detach d5c81ad4a04b82777b06236e103a002d931de91f
+          test "$(git -C translator-src rev-parse HEAD)" = d5c81ad4a04b82777b06236e103a002d931de91f
+          git fetch origin 2beaeed0717e79d4d62145dc624f7471471d5126
+          mkdir -p plugin-contract
+          git show 2beaeed0717e79d4d62145dc624f7471471d5126:RedNaviMTL/rn_air.h > plugin-contract/rn_air.h
+          git show 2beaeed0717e79d4d62145dc624f7471471d5126:RedNaviMTL/rn_air.c > plugin-contract/rn_air.c
+          cp translator-src/LICENSE translator-src/COPYING artifact/
+          git -C translator-src archive --format=tar HEAD | gzip > artifact/translator-source.tar.gz
+          rustup toolchain install 1.99.0 --profile minimal
+          rustc +1.99.0 -Vv | tee artifact/logs/rust.txt
+      - name: Build and test translator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MACOSX_DEPLOYMENT_TARGET=15.0
+          cargo +1.99.0 build --locked --release --manifest-path translator-src/rn-capi/Cargo.toml 2>&1 | tee artifact/logs/build.txt
+          cargo +1.99.0 test --locked --manifest-path translator-src/rn-capi/Cargo.toml 2>&1 | tee artifact/logs/tests.txt
+          cp translator-src/rn-capi/target/release/librn_air2spirv.dylib artifact/lib/
+      - name: Validate C and Rust ABI and dynamic interface
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,re,subprocess,json,ctypes,hashlib
+          src=pathlib.Path('translator-src/rn-capi/src/lib.rs')
+          text=src.read_text()
+          header=pathlib.Path('plugin-contract/rn_air.h').read_text()
+          fields={}
+          for typ,cname in [('RnAirBinding','rn_air_binding'),('RnAirKernelInfo','rn_air_kernel_info')]:
+              body=re.search(r'pub struct '+typ+r' \{(.*?)\n\}',text,re.S).group(1)
+              fields[(typ,cname)]=re.findall(r'^    pub (\w+):',body,re.M)
+          rust=['#[cfg(test)] mod ci_layout { use super::*; #[test] fn plugin_layout() {']
+          c=['#include <stdio.h>','#include <stddef.h>','#include "rn_air.h"','int main(void) {']
+          expected={}
+          for (typ,cname),names in fields.items():
+              c.append('printf("'+typ+'.size=%zu\\n", sizeof('+cname+'));')
+              for name in names:
+                  c.append('printf("'+typ+'.'+name+'=%zu\\n", offsetof('+cname+','+name+'));')
+          c.append('return 0;}')
+          pathlib.Path('plugin-contract/layout.c').write_text('\n'.join(c))
+          subprocess.run(['clang','-Iplugin-contract','plugin-contract/layout.c','-o','artifact/bin/air-layout'],check=True)
+          output=subprocess.check_output(['artifact/bin/air-layout'],text=True)
+          pathlib.Path('artifact/logs/c-layout.txt').write_text(output)
+          for line in output.splitlines():
+              key,value=line.split('=');typ,field=key.split('.');value=int(value);expected[key]=value
+              expression='std::mem::size_of::<'+typ+'>()' if field=='size' else 'std::mem::offset_of!('+typ+','+field+')'
+              rust.append('assert_eq!('+expression+','+str(value)+',"'+key+'");')
+          rust.append('}}')
+          src.write_text(text+'\n'+'\n'.join(rust))
+          with open('artifact/logs/rust-layout.txt','w') as out:
+              subprocess.run(['cargo','+1.99.0','test','--locked','--manifest-path','translator-src/rn-capi/Cargo.toml','ci_layout'],stdout=out,stderr=subprocess.STDOUT,check=True)
+          src.write_text(text)
+          assert expected['RnAirBinding.size']==68 and expected['RnAirKernelInfo.size']==4432
+          lib=ctypes.CDLL(str(pathlib.Path('artifact/lib/librn_air2spirv.dylib').resolve()))
+          loader=pathlib.Path('plugin-contract/rn_air.c').read_text()
+          symbols=sorted(set(re.findall(r'dlsym\(g_lib, "(rn_air_[^"]+)"',loader))-{'rn_air_abi_version'})
+          for symbol in symbols: getattr(lib,symbol)
+          pathlib.Path('artifact/logs/symbols.json').write_text(json.dumps(symbols,indent=2))
+          binary=pathlib.Path('artifact/lib/librn_air2spirv.dylib')
+          deps=subprocess.check_output(['otool','-L',str(binary)],text=True)
+          pathlib.Path('artifact/logs/dependencies.txt').write_text(deps)
+          for line in deps.splitlines()[2:]:
+              dep=line.strip().split(' (')[0]
+              assert dep.startswith(('/usr/lib/','/System/Library/')), dep
+          assert 'x86_64' in subprocess.check_output(['file',str(binary)],text=True)
+          uuid=subprocess.check_output(['dwarfdump','--uuid',str(binary)],text=True)
+          manifest={'translator_commit':'d5c81ad4a04b82777b06236e103a002d931de91f','plugin_source_commit':'2beaeed0717e79d4d62145dc624f7471471d5126','uuid':uuid.strip(),'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'layout':expected,'symbols':symbols,'dlopen':'passed','shader_translation':'not validated','physical_gpu':'not tested','installation_ready':False}
+          pathlib.Path('artifact/MANIFEST.json').write_text(json.dumps(manifest,indent=2))
+          PY
+      - name: Publish validated ABI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-AIR-legacy-ABI
+          path: artifact/
+          if-no-files-found: error
+      - name: Preserve failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-AIR-legacy-failure-logs
+          path: artifact/logs/
