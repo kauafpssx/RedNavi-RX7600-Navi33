@@ -55,7 +55,7 @@ jobs:
           brew list llvm@18 >/dev/null 2>&1 || brew install llvm@18
           LLVM_PREFIX="$(brew --prefix llvm@18)"
           cp "$LLVM_PREFIX/lib/libLLVM.dylib" package/lib/libLLVM.dylib
-          "$LLVM_PREFIX/bin/clang" -x ir -emit-llvm -c -target air64-apple-macosx27.0.0 package/fixtures/compute.ll -o package/bitcode.bc 2>&1 | tee package/logs/llvm-bitcode.txt
+          "$LLVM_PREFIX/bin/clang" -x ir -emit-llvm -c -target x86_64-apple-macosx15.0 package/fixtures/compute.ll -o package/bitcode.bc 2>&1 | tee package/logs/llvm-bitcode.txt
           test -s package/bitcode.bc
       - name: Test bitcode via libLLVM
         shell: bash
