@@ -55,6 +55,10 @@ jobs:
           brew list llvm@18 >/dev/null 2>&1 || brew install llvm@18
           LLVM_PREFIX="$(brew --prefix llvm@18)"
           cp "$LLVM_PREFIX/lib/libLLVM.dylib" package/lib/libLLVM.dylib
+          ZSTD_PREFIX="$(brew --prefix zstd)"
+          cp "$ZSTD_PREFIX/lib/libzstd.1.dylib" package/lib/libzstd.1.dylib
+          install_name_tool -change "$ZSTD_PREFIX/lib/libzstd.1.dylib" "@loader_path/libzstd.1.dylib" package/lib/libLLVM.dylib
+          otool -L package/lib/libLLVM.dylib | tee package/logs/libLLVM-dependencies.txt
           "$LLVM_PREFIX/bin/clang" -x ir -emit-llvm -c -target x86_64-apple-macosx15.0 package/fixtures/compute.ll -o package/bitcode.bc 2>&1 | tee package/logs/llvm-bitcode.txt
           test -s package/bitcode.bc
       - name: Build pinned SPIRV validator library
@@ -105,7 +109,7 @@ jobs:
               (p/'logs'/(lib.name+'.dependencies.txt')).write_text(deps)
               for line in deps.splitlines()[2:]:
                   dep=line.strip().split(' (')[0]
-                  assert dep.startswith(('/usr/lib/','/System/Library/')),dep
+                  assert dep.startswith(('/usr/lib/','/System/Library/','@loader_path/')),dep
               ctypes.CDLL(str(lib.resolve()))
           m=json.loads((p/'MANIFEST.json').read_text())
           m['shader_translation']='compute, vertex, fragment LLVM-text fixtures passed via original rn_air.c; 8 translations and frees each; SPIR-V validated in process'
