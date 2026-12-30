@@ -2,7 +2,7 @@ name: RedNavi ordered-inherit scanout diagnostics
 on:
   workflow_dispatch:
   push:
-    branches: [diag/scanout-contract-25g450]
+    branches: [diag/scanout-contract-25g450, diag/coredisplay-mode-query-25g450]
 permissions:
   contents: read
 jobs:
@@ -67,8 +67,8 @@ jobs:
             sw_vers
             xcodebuild -version
           } > artifact/COMPATIBILITY.txt
-          ditto -c -k --sequesterRsrc --keepParent artifact RedNavi-scanout-diagnostics-25G450.zip
+          ditto -c -k --sequesterRsrc --keepParent artifact RedNavi-coredisplay-mode-diagnostics-25G450.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: RedNavi-scanout-diagnostics-25G450
-          path: RedNavi-scanout-diagnostics-25G450.zip
+          name: RedNavi-coredisplay-mode-diagnostics-25G450
+          path: RedNavi-coredisplay-mode-diagnostics-25G450.zip

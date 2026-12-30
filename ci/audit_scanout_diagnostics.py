@@ -46,3 +46,8 @@ for fragment in [
 print("PASS: ordered pipe and scanout diagnostics present")
 print("PASS: init call return boundary is observed without a behavior gate")
 print("PASS: existing scanout range and family-delegation operations remain present")
+
+fb_source = Path("RedNaviFB/kern_fb.cpp").read_text(encoding="utf-8")
+if "mode-info rejected id=%u count=%u current=%u alias=%u" not in fb_source:
+    raise SystemExit("framebuffer mode rejection diagnostic missing")
+print("PASS: framebuffer mode rejection diagnostic present")

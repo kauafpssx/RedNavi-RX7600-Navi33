@@ -748,7 +748,11 @@ public:
             if (fixedModeQueryAlias) mode = static_cast<IODisplayModeID>(rn_display::fixedModeQueryAlias(0, true, modeCount, curMode));
             else if (hasModeTimings) mode = static_cast<IODisplayModeID>(curMode + 1);
         }
-        if (mode < 1 || static_cast<uint32_t>(mode) > modeCount) return kIOReturnUnsupportedMode;
+        if (mode < 1 || static_cast<uint32_t>(mode) > modeCount) {
+            IOLog("RedNaviFB: mode-info rejected id=%u count=%u current=%u alias=%u\n",
+                  static_cast<unsigned>(mode), modeCount, curMode, fixedModeQueryAlias ? 1U : 0U);
+            return kIOReturnUnsupportedMode;
+        }
         const ModeEntry &m = modes[mode - 1];
         bzero(info, sizeof(*info));
         info->nominalWidth = m.w;
