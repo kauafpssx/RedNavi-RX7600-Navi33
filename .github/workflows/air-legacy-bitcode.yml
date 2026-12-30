@@ -1,0 +1,128 @@
+name: AIR legacy real bitcode compatibility
+on:
+  push:
+    branches: [ci/air-legacy-compat]
+    paths: [.github/workflows/air-legacy-bitcode.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: air-legacy-shaders
+  cancel-in-progress: true
+jobs:
+  shaders:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: RedNavi-AIR-legacy-ABI
+          run-id: 52429097543
+          github-token: ${{ github.token }}
+          path: package
+      - name: Verify existing translator and prepare sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          mkdir -p package/fixtures package/src package/logs translator-src
+          python3 - <<'PY'
+          import pathlib,json,hashlib,base64
+          p=pathlib.Path('package')
+          m=json.loads((p/'MANIFEST.json').read_text())
+          assert m['sha256']=='75ca18bc76615c2e0fb121f13f44a7427c47bd44200dea9316cf746cb0fc58b4'
+          assert hashlib.sha256((p/'lib/librn_air2spirv.dylib').read_bytes()).hexdigest()==m['sha256']
+          files={"air-test.c":"I2luY2x1ZGUgInJuX2Fpci5oIgojaW5jbHVkZSA8c3RkaW8uaD4KI2luY2x1ZGUgPHN0ZGxpYi5oPgojaW5jbHVkZSA8c3RyaW5nLmg+CiNpbmNsdWRlIDxzdGRpbnQuaD4KI2luY2x1ZGUgPGRsZmNuLmg+CnN0YXRpYyBjb25zdCBjaGFyICpkaXJlY3Rvcnk7CmNvbnN0IGNoYXIgKnJuX3ZrX2Rpcih2b2lkKSB7IHJldHVybiBkaXJlY3Rvcnk7IH0KaW50IG1haW4oaW50IGFyZ2MsY2hhciAqKmFyZ3YpIHsKIGlmKGFyZ2MhPTUpe2ZwcmludGYoc3RkZXJyLCJ1c2FnZTogYWlyLXRlc3QgTElCRElSIFNUQUdFIElOUFVUIEVOVFJZXG4iKTtyZXR1cm4gMjt9CiBkaXJlY3Rvcnk9YXJndlsxXTsgaW50IHN0YWdlPWF0b2koYXJndlsyXSk7CiBzZXRlbnYoIlJOX0FJUl9OT19DQUNIRSIsIjEiLDEpOwogY2hhciBwYXRoWzQwOTZdO3NucHJpbnRmKHBhdGgsc2l6ZW9mKHBhdGgpLCIlcy9saWJTUElSVi1Ub29scy5keWxpYiIsZGlyZWN0b3J5KTsKIHZvaWQgKnZhbGlkYXRvcj1kbG9wZW4ocGF0aCxSVExEX05PV3xSVExEX0xPQ0FMKTsKIGlmKCF2YWxpZGF0b3Ipe2ZwcmludGYoc3RkZXJyLCJ2YWxpZGF0b3IgbG9hZDogJXNcbiIsZGxlcnJvcigpKTtyZXR1cm4gMzt9CiBGSUxFICpmPWZvcGVuKGFyZ3ZbM10sInJiIik7aWYoIWYpe3BlcnJvcigiaW5wdXQiKTtyZXR1cm4gNDt9CiBmc2VlayhmLDAsU0VFS19FTkQpO2xvbmcgbj1mdGVsbChmKTtyZXdpbmQoZik7aWYobjw9MHx8bj4xNjAwMDAwMClyZXR1cm4gNDsKIGNoYXIgKmlucHV0PW1hbGxvYyhuKTtpZighaW5wdXR8fGZyZWFkKGlucHV0LDEsbixmKSE9KHNpemVfdCluKXJldHVybiA0O2ZjbG9zZShmKTsKIGZvcihpbnQgcGFzcz0wO3Bhc3M8ODtwYXNzKyspewogIHN0cnVjdCB7dWludDY0X3QgYmVmb3JlO3JuX2Fpcl9rZXJuZWxfaW5mbyBpbmZvO3VpbnQ2NF90IGFmdGVyO30gYm94OwogIG1lbXNldCgmYm94LDAsc2l6ZW9mKGJveCkpO2JveC5iZWZvcmU9Ym94LmFmdGVyPTB4MTIzNDU2Nzg5YWJjZGVmMFVMTDsKICB1aW50MzJfdCAqc3B2PU5VTEw7c2l6ZV90IGJ5dGVzPTA7Y2hhciBlcnJbMjA0OF09ezB9OwogIGludCByYz1ybl9haXJfdHJhbnNsYXRlX3N0YWdlKGRpcmVjdG9yeSxzdGFnZSxpbnB1dCxuLGFyZ3ZbNF0sJmJveC5pbmZvLCZzcHYsJmJ5dGVzLGVycixzaXplb2YoZXJyKSk7CiAgaWYocmMpe2ZwcmludGYoc3RkZXJyLCJ0cmFuc2xhdGlvbiByYz0lZDogJXNcbiIscmMsZXJyKTtyZXR1cm4gNTt9CiAgaWYoYm94LmJlZm9yZSE9MHgxMjM0NTY3ODlhYmNkZWYwVUxMfHxib3guYWZ0ZXIhPWJveC5iZWZvcmV8fCFzcHZ8fGJ5dGVzPDIwfHxieXRlcyU0fHxzcHZbMF0hPTB4MDcyMzAyMDN8fGJveC5pbmZvLmJpbmRpbmdfY291bnQ+NjQpcmV0dXJuIDY7CiAgaWYoYm94LmluZm8uc2V0IT0oc3RhZ2U9PTI/MXU6MHUpfHxib3guaW5mby5kaXNwYXRjaF9wdXNoX2J5dGVzIT0oc3RhZ2U9PTA/NDh1OjB1KSlyZXR1cm4gNzsKICBpZihzdGFnZT09MCAmJiAoYm94LmluZm8uYmluZGluZ19jb3VudCE9MXx8Ym94LmluZm8uYmluZGluZ3NbMF0ubWV0YWxfaW5kZXghPTB8fGJveC5pbmZvLmJpbmRpbmdzWzBdLmJpbmRpbmchPTB8fGJveC5pbmZvLmJpbmRpbmdzWzBdLmtpbmQhPTB8fCFib3guaW5mby5iaW5kaW5nc1swXS53cml0YWJsZSkpcmV0dXJuIDg7CiAgaWYoc3RhZ2U9PTIgJiYgKGJveC5pbmZvLnJlbmRlcl90YXJnZXRfY291bnQhPTF8fGJveC5pbmZvLnJlbmRlcl90YXJnZXRfbG9jYXRpb25zWzBdIT0wKSlyZXR1cm4gOTsKICBwcmludGYoInBhc3M9JWQgc3RhZ2U9JWQgYnl0ZXM9JXp1IGJpbmRpbmdzPSV1IHNldD0ldSBwdXNoPSV1IHRhcmdldHM9JXVcbiIscGFzcyxzdGFnZSxieXRlcyxib3guaW5mby5iaW5kaW5nX2NvdW50LGJveC5pbmZvLnNldCxib3guaW5mby5kaXNwYXRjaF9wdXNoX2J5dGVzLGJveC5pbmZvLnJlbmRlcl90YXJnZXRfY291bnQpOwogIHJuX2Fpcl9mcmVlKHNwdixieXRlcyk7CiB9CiBybl9haXJfa2VybmVsX2luZm8gaW5mbz17MH07dWludDMyX3QgKnA9TlVMTDtzaXplX3Qgc2l6ZT0wO2NoYXIgZXJyWzEwMjRdPXswfTsKIGlmKHJuX2Fpcl90cmFuc2xhdGVfc3RhZ2UoZGlyZWN0b3J5LHN0YWdlLE5VTEwsMCxhcmd2WzRdLCZpbmZvLCZwLCZzaXplLGVycixzaXplb2YoZXJyKSk9PTB8fCFlcnJbMF18fHApcmV0dXJuIDEwOwogcHJpbnRmKCJlbXB0eSBpbnB1dCByZWplY3RlZDogJXNcbiIsZXJyKTtmcmVlKGlucHV0KTtyZXR1cm4gMDsKfQo=","compute.ll":"dGFyZ2V0IHRyaXBsZSA9ICJhaXI2NC1hcHBsZS1tYWNvc3giCmRlZmluZSB2b2lkIEBrKHB0ciBhZGRyc3BhY2UoMSkgJW91dCwgaTMyICV4KSB7CmVudHJ5OgogIHN0b3JlIGkzMiAleCwgcHRyIGFkZHJzcGFjZSgxKSAlb3V0LCBhbGlnbiA0CiAgcmV0IHZvaWQKfQohYWlyLmtlcm5lbCA9ICF7ITB9CiEwID0gIXtwdHIgQGssICExLCAhMn0KITEgPSAhe30KITIgPSAheyEzLCAhNH0KITMgPSAhe2kzMiAwLCAhImFpci5idWZmZXIiLCAhImFpci5sb2NhdGlvbl9pbmRleCIsIGkzMiAwLCBpMzIgMSwgISJhaXIucmVhZF93cml0ZSIsICEiYWlyLmFkZHJlc3Nfc3BhY2UiLCBpMzIgMSwgISJhaXIuYXJnX3R5cGVfc2l6ZSIsIGkzMiA0LCAhImFpci5hcmdfdHlwZV9hbGlnbl9zaXplIiwgaTMyIDQsICEiYWlyLmFyZ190eXBlX25hbWUiLCAhInVpbnQiLCAhImFpci5hcmdfbmFtZSIsICEib3V0In0KITQgPSAhe2kzMiAxLCAhImFpci50aHJlYWRfcG9zaXRpb25faW5fZ3JpZCIsICEiYWlyLmFyZ190eXBlX25hbWUiLCAhInVpbnQiLCAhImFpci5hcmdfbmFtZSIsICEieCJ9Cg==","fragment.ll":"dGFyZ2V0IHRyaXBsZSA9ICJhaXI2NC1hcHBsZS1tYWNvc3giCmRlZmluZSA8NCB4IGZsb2F0PiBAZigpIHsKZW50cnk6CiAgcmV0IDw0IHggZmxvYXQ+IDxmbG9hdCAxLjAsIGZsb2F0IDAuMCwgZmxvYXQgMC4wLCBmbG9hdCAxLjA+Cn0KIWFpci5mcmFnbWVudCA9ICF7ITB9CiEwID0gIXtwdHIgQGYsICExLCAhM30KITEgPSAheyEyfQohMiA9ICF7ISJhaXIucmVuZGVyX3RhcmdldCIsIGkzMiAwLCBpMzIgMCwgISJhaXIuYXJnX3R5cGVfbmFtZSIsICEiZmxvYXQ0IiwgISJhaXIuYXJnX25hbWUiLCAhImNvbG9yIn0KITMgPSAhe30K"}
+          for name,data in files.items():
+              (p/('src' if name.endswith('.c') else 'fixtures')/name).write_bytes(base64.b64decode(data))
+          PY
+          tar -xzf package/translator-source.tar.gz -C translator-src
+          cp translator-src/translator/tests/fixtures/srclib/a.ll package/fixtures/vertex.ll
+          git fetch origin 2beaeed0717e79d4d62145dc624f7471471d5126
+          for f in rn_air.c rn_air.h rn_air_abi.h rn_vk.h; do
+            git show "2beaeed0717e79d4d62145dc624f7471471d5126:RedNaviMTL/$f" > "package/src/$f"
+          done
+
+      - name: Prepare real AIR bitcode and LLVM runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          brew list llvm@18 >/dev/null 2>&1 || brew install llvm@18
+          LLVM_PREFIX="$(brew --prefix llvm@18)"
+          cp "$LLVM_PREFIX/lib/libLLVM.dylib" package/lib/libLLVM.dylib
+          "$LLVM_PREFIX/bin/clang" -x ir -emit-llvm -c -target air64-apple-macosx27.0.0 package/fixtures/compute.ll -o package/bitcode.bc 2>&1 | tee package/logs/llvm-bitcode.txt
+          test -s package/bitcode.bc
+      - name: Test bitcode via libLLVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang -arch x86_64 -mmacosx-version-min=15.0 -Ipackage/src package/src/air-test.c package/src/rn_air.c -o package/bin/air-test-bitcode
+          package/bin/air-test-bitcode "$PWD/package/lib" 0 package/bitcode.bc k 2>&1 | tee package/logs/bitcode-translate.txt
+          grep -q 'pass=7 stage=0' package/logs/bitcode-translate.txt
+          grep -q 'empty input rejected' package/logs/bitcode-translate.txt
+          python3 - <<'PY'
+          import pathlib,json,hashlib
+          p=pathlib.Path('package');m=json.loads((p/'MANIFEST.json').read_text())
+          m['air_bitcode']='real LLVM bitcode translated through libLLVM C API, eight passes and free checks passed'
+          m['libLLVM']='loaded from runner llvm@18 and bundled for test'
+          m['physical_gpu']='not tested';m['installation_ready']=False;m['bitcode_test_ready']=True
+          m['files']={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob('*') if f.is_file() and f.name!='MANIFEST.json'}
+          (p/'MANIFEST.json').write_text(json.dumps(m,indent=2))
+          PY
+      - name: Build pinned SPIRV validator library
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MACOSX_DEPLOYMENT_TARGET=15.0
+          git clone --depth 1 --branch vulkan-sdk-1.4.328.1 https://github.com/KhronosGroup/SPIRV-Tools.git spirv-tools
+          test "$(git -C spirv-tools rev-parse HEAD)" = 7f2d9ee926f98fc77a3ed1e1e0f113b8c9c49458
+          python3 spirv-tools/utils/git-sync-deps 2>&1 | tee package/logs/spirv-deps.txt
+          cmake -S spirv-tools -B spirv-build -DCMAKE_BUILD_TYPE=Release -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_WERROR=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 2>&1 | tee package/logs/spirv-configure.txt
+          cmake --build spirv-build --target SPIRV-Tools-shared --parallel 3 2>&1 | tee package/logs/spirv-build.txt
+          cp spirv-build/source/libSPIRV-Tools-shared.dylib package/lib/libSPIRV-Tools.dylib
+          cp spirv-tools/LICENSE package/SPIRV-Tools-LICENSE
+          git -C spirv-tools archive HEAD | gzip > package/SPIRV-Tools-source.tar.gz
+          git -C spirv-tools/external/spirv-headers archive HEAD | gzip > package/SPIRV-Headers-source.tar.gz
+          git -C spirv-tools/external/spirv-headers rev-parse HEAD > package/logs/spirv-headers-commit.txt
+      - name: Test original plugin loader with compute vertex and fragment shaders
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang -arch x86_64 -mmacosx-version-min=15.0 -Ipackage/src package/src/air-test.c package/src/rn_air.c -o package/bin/air-test
+          package/bin/air-test "$PWD/package/lib" 0 package/fixtures/compute.ll k 2>&1 | tee package/logs/compute.txt
+          package/bin/air-test "$PWD/package/lib" 1 package/fixtures/vertex.ll __main 2>&1 | tee package/logs/vertex.txt
+          package/bin/air-test "$PWD/package/lib" 2 package/fixtures/fragment.ll f 2>&1 | tee package/logs/fragment.txt
+          python3 - <<'PY'
+          import pathlib,json,hashlib,subprocess,ctypes
+          p=pathlib.Path('package')
+          for lib in (p/'lib').glob('*.dylib'):
+              deps=subprocess.check_output(['otool','-L',str(lib)],text=True)
+              (p/'logs'/(lib.name+'.dependencies.txt')).write_text(deps)
+              for line in deps.splitlines()[2:]:
+                  dep=line.strip().split(' (')[0]
+                  assert dep.startswith(('/usr/lib/','/System/Library/')),dep
+              ctypes.CDLL(str(lib.resolve()))
+          m=json.loads((p/'MANIFEST.json').read_text())
+          m['shader_translation']='compute, vertex, fragment LLVM-text fixtures passed via original rn_air.c; 8 translations and frees each; SPIR-V validated in process'
+          m['air_bitcode']='not validated; libLLVM/llvm-dis not bundled'
+          m['physical_gpu']='not tested'
+          m['installation_ready']=False
+          m['isolated_translation_test_ready']=True
+          m['files']={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob('*') if f.is_file() and f.name!='MANIFEST.json'}
+          (p/'MANIFEST.json').write_text(json.dumps(m,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-AIR-legacy-bitcode-test
+          path: package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: RedNavi-AIR-shader-failure-logs
+          path: package/logs/
