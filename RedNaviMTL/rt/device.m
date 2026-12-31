@@ -265,12 +265,12 @@ void rn_compute_install(Class k, Class sup) {
     rn_make(k, sup, "newComputePipelineStateWithFunction:error:", "@32@0:8@16^@24", ^uintptr_t(id self, id f, NSError **e) { return GIVE(build(self, rn_descriptor(f), 0, e)); });
     rn_make(k, sup, "newComputePipelineStateWithFunction:options:reflection:error:", "@48@0:8@16Q24^@32^@40", ^uintptr_t(id self, id f, NSUInteger o, void **r, NSError **e) {
         id p = build(self, rn_descriptor(f), o, e);
-        if (r) { MTLComputePipelineReflection *x = [p reflection]; *r = x ? (__bridge void *)(__bridge id)CFAutorelease(CFBridgingRetain(x)) : NULL; }
+        if (r) { MTLComputePipelineReflection *x = [(RedNaviMTLComputePipelineState *)p reflection]; *r = x ? (__bridge void *)(__bridge id)CFAutorelease(CFBridgingRetain(x)) : NULL; }
         return GIVE(p);
     });
     rn_make(k, sup, "newComputePipelineStateWithFunction:completionHandler:", "v32@0:8@16@?24", ^(id self, id f, made h) { later(self, rn_descriptor(f), 0, h); });
     rn_make(k, sup, "newComputePipelineStateWithFunction:options:completionHandler:", "v40@0:8@16Q24@?32", ^(id self, id f, NSUInteger o, reflected h) {
-        later(self, rn_descriptor(f), o, ^(id p, NSError *e) { h(p, [p reflection], e); });
+        later(self, rn_descriptor(f), o, ^(id p, NSError *e) { h(p, [(RedNaviMTLComputePipelineState *)p reflection], e); });
     });
     rn_make(k, sup, "newComputePipelineStateWithDescriptor:error:", "@32@0:8@16^@24", ^uintptr_t(id self, id d, NSError **e) { return GIVE(build(self, d, 0, e)); });
     rn_make(k, sup, "newComputePipelineStateWithDescriptor:options:reflection:error:", "@48@0:8@16Q24^@32^@40", ^uintptr_t(id self, id d, NSUInteger o, void **r, NSError **e) {
