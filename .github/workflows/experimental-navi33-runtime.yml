@@ -1,0 +1,84 @@
+name: Experimental Navi33 upstream runtime
+on:
+  push:
+    branches: [exp/upstream-navi33-runtime-25g450]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" != ""
+          test "$(uname -m)" = x86_64
+          git rev-parse HEAD | tee source-commit.txt
+          xcodebuild -version
+      - name: Fetch pinned Navi33 firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          make clean
+          sh ci/fetch_navi33_firmware.sh
+          mkdir -p RedNavi/navi33
+          python3 tools/gen_psp_fw_header.py build/firmware33/psp_13_0_7_sos.bin RedNavi/navi33/psp_fw.h
+          python3 tools/gen_smu_fw_header.py build/firmware33/smu_13_0_7.bin RedNavi/navi33/smu_fw.h
+          GC_FW=11_0_2 SDMA_FW=6_0_2 python3 tools/gen_gc_fw_header.py build/firmware33 RedNavi/navi33/gc_fw.h
+      - name: Bootstrap and build kexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/bootstrap.sh
+          make -j2 all
+          make test
+      - name: Build pinned runtime translator
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone https://github.com/Helemen7/rn-air2spirv.git build/rn-air2spirv
+          git -C build/rn-air2spirv checkout a54a52dbd37497393e38b11bfdbbabba8daf6467
+          git -C build/rn-air2spirv rev-parse HEAD | tee translator-commit.txt
+          cargo build --release --manifest-path build/rn-air2spirv/rn-m2rt/Cargo.toml
+          test -f build/rn-air2spirv/rn-m2rt/target/release/librn_m2rt.dylib
+      - name: Build runtime plugin and standalone Metal tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git build/vulkan-headers
+          make mtl-rt RN_M2RT=build/rn-air2spirv/rn-m2rt RN_VULKAN_HEADERS=build/vulkan-headers/include
+          mkdir -p build/standalone
+          for t in rt_compute_test rt_render_test rt_surface_test rt_texture_test; do
+            clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -fobjc-arc -framework Foundation -framework Metal -framework IOSurface -framework CoreGraphics -framework CoreImage -framework QuartzCore -framework MetalPerformanceShaders -framework OpenGL "tools/$t.m" -o "build/standalone/$t"
+          done
+          clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -fobjc-arc -framework Foundation -framework Metal RedNaviMTL/mtl_probe.m -o build/standalone/mtl_probe
+      - name: Audit Mach-O and bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/experimental-audit
+          cp source-commit.txt translator-commit.txt build/experimental-audit/
+          cp -R build/Release/RedNavi.kext build/Release/RedNaviFB.kext build/Release/RedNaviAccel2.kext build/experimental-audit/
+          cp -R build/Release/rt/RedNaviMTLDriver.bundle build/experimental-audit/
+          cp -R build/standalone build/experimental-audit/
+          printf 'firmware=linux-firmware tag 20261019, Navi33 checksum file ci/firmware-20261019.sha256\n' > build/experimental-audit/MANIFEST.txt
+          printf 'source_commit=' >> build/experimental-audit/MANIFEST.txt
+          cat source-commit.txt >> build/experimental-audit/MANIFEST.txt
+          printf 'translator_commit=' >> build/experimental-audit/MANIFEST.txt
+          cat translator-commit.txt >> build/experimental-audit/MANIFEST.txt
+          for f in build/experimental-audit/*.kext/Contents/MacOS/* build/experimental-audit/RedNaviMTLDriver.bundle/Contents/MacOS/* build/experimental-audit/standalone/*; do
+            file "$f" | tee -a build/experimental-audit/MANIFEST.txt
+            otool -l "$f" | awk '/LC_UUID/{u=1} u && $1=="uuid" {print "uuid=" $2; exit}' | tee -a build/experimental-audit/MANIFEST.txt
+            shasum -a 256 "$f" | tee -a build/experimental-audit/MANIFEST.txt
+            otool -L "$f" | tee -a build/experimental-audit/DEPENDENCIES.txt
+          done
+          for k in RedNavi RedNaviFB RedNaviAccel2; do codesign --verify --strict "build/experimental-audit/$k.kext"; done
+          codesign --verify --strict build/experimental-audit/RedNaviMTLDriver.bundle
+          printf 'Runtime bundle is a build artifact only: RADV and Vulkan loader are not included. No hardware or WindowServer validation.\n' > build/experimental-audit/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedNavi-upstream-Navi33-runtime-experimental
+          path: build/experimental-audit/
