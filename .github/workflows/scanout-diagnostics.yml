@@ -2,7 +2,7 @@ name: RedNavi ordered-inherit scanout diagnostics
 on:
   workflow_dispatch:
   push:
-    branches: [diag/scanout-contract-25g450, diag/coredisplay-mode-query-25g450]
+    branches: [diag/scanout-contract-25g450, diag/coredisplay-mode-query-25g450, diag/agdc-query-25g450]
 permissions:
   contents: read
 jobs:

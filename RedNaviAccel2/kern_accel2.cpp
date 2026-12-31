@@ -517,7 +517,10 @@ IOReturn RedNaviGraphicsControl::vendor_doDeviceAttribute(unsigned int cmd, unsi
             return kIOReturnSuccess;
         }
         uint32_t type = *reinterpret_cast<uint32_t *>(o + 4);
-        if (type != 0x10) return kIOReturnUnsupported;
+        if (type != 0x10) {
+            if (n <= 120) rnNote("graphics control: 0x711 idx %u type 0x%x -> 0x%x", idx, type, kIOReturnUnsupported);
+            return kIOReturnUnsupported;
+        }
         memset(o + 8, 0, want - 8);
         *reinterpret_cast<uint32_t *>(o + 8) = 1;
         uint8_t *e = o + 0xc;
@@ -532,6 +535,14 @@ IOReturn RedNaviGraphicsControl::vendor_doDeviceAttribute(unsigned int cmd, unsi
         *reinterpret_cast<uint32_t *>(e + 0x1bc) = 0x70007;
         if (n <= 60) rnNote("0x711 type 0x10 answered: %ux%u", w, h);
         return kIOReturnSuccess;
+    }
+    if (n <= 120) {
+        if (cmd == 0x925 && in && inSize == 12) {
+            const uint32_t *words = reinterpret_cast<const uint32_t *>(in);
+            rnNote("graphics control: 0x925 words %x %x %x -> 0x%x", words[0], words[1], words[2], kIOReturnUnsupported);
+        } else {
+            rnNote("graphics control: command 0x%x -> 0x%x", cmd, kIOReturnUnsupported);
+        }
     }
     return kIOReturnUnsupported;
 }
